@@ -21,8 +21,8 @@ Branch: `feature/server-upgrade-core-and-check` (off `develop`). Delivery: `ask-
 | T1 | S1, S4 (project id/domain), S5, S8 | inline | done | 8c80e8f |
 | T2 | S2 | inline | done | 59e5499 |
 | T3 | S3, S4 (plink path) | inline | done | 4150685 |
-| T4 | S6, S4 (environments, git host lookup) — Go `nerv-release upgrade-check` | inline | done | (this commit) |
-| T5 | S6 — `/release:upgrade-check` command + docs | inline | pending | |
+| T4 | S6, S4 (environments, git host lookup) — Go `nerv-release upgrade-check` | inline | done | 9134ef9 |
+| T5 | S6 — `/release:upgrade-check` command + docs | inline | done | (this commit) |
 | T6 | S7 — `/release:ship` + deploy docs | inline | pending | |
 
 Risk: T1–T3 item 2 (SSH credentials) and item 3 (ssh-compose config contract) — each gets its own commit and an independent verifier.
