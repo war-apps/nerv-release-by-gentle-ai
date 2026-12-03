@@ -42,7 +42,7 @@ func TestMigrate_PipelineBecomesTargetsAndHost(t *testing.T) {
 				t.Errorf("%s: config.%s = %q is not a valid repository key of ssh-compose", tg.Name, k, v)
 			}
 		}
-		want := map[string]string{"environment": tg.Name, "source": "infisical", "infisical_project_id": "p-1", "infisical_app_path": "/app", "ssh_port": "2222", "verify_timeout": "300s"}
+		want := map[string]string{"environment": tg.Name, "source": "infisical", "infisical_app_path": "/app", "ssh_port": "2222", "verify_timeout": "300s"}
 		if !reflect.DeepEqual(tg.Config, want) {
 			t.Errorf("%s: config = %v, want %v", tg.Name, tg.Config, want)
 		}
@@ -68,6 +68,7 @@ func TestMigrate_PipelineBecomesTargetsAndHost(t *testing.T) {
 // release-ssh-compose settings: each one dropped, never moved, with the
 // command that sets it.
 var personalKeyWarnings = []string{
+	"pipeline.deploy: infisical_project_id (p-1) is a personal setting (scope user) and was dropped: a repository never sets your personal settings; if you trust this repository, set it yourself: nerv-release configure --set ssh-compose.infisical_project_id=p-1",
 	"pipeline.deploy: infisical_domain (https://infisical.acme) is a personal setting (scope user) and was dropped: a repository never sets your personal settings; if you trust this repository, set it yourself: nerv-release configure --set ssh-compose.infisical_domain=https://infisical.acme",
 	"pipeline.deploy: ssh_auth (key) is a personal setting (scope user) and was dropped: a repository never sets your personal settings; if you trust this repository, set it yourself: nerv-release configure --set ssh-compose.ssh_auth=key",
 	"pipeline.deploy: ssh_key_file (~/.ssh/id_deploy) is a personal setting (scope user) and was dropped: a repository never sets your personal settings; if you trust this repository, set it yourself: nerv-release configure --set 'ssh-compose.ssh_key_file=~/.ssh/id_deploy'",

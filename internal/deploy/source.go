@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -40,7 +41,7 @@ type EnvSource struct {
 func (s EnvSource) Read(_ context.Context, environment string) (Data, error) {
 	d := Data{}
 	for _, key := range append(HostKeys(), AppKeys()...) {
-		if v := s.Getenv(EnvVar(environment, key)); v != "" {
+		if v := s.Getenv(EnvVar(environment, key)); present(v) {
 			d[key] = v
 		}
 	}
@@ -48,10 +49,12 @@ func (s EnvSource) Read(_ context.Context, environment string) (Data, error) {
 }
 
 // InfisicalSource reads update-deploy's single-folder layout with the
-// infisical CLI and the user's `infisical login` session: the host keys at
-// the environment's root, the application's keys under AppPath. Values are
-// raw, as update-deploy reads them (no imports, no expansion, no personal
-// overrides).
+// infisical CLI and the user's `infisical login` session: the application's
+// keys under AppPath, then the host keys from the server folder its
+// DOCKER_DEPLOY_HOST names (/_servers/<alias>/ of the same environment),
+// or from the environment's root when it names none. Values are raw, as
+// update-deploy reads them (no imports, no expansion, no personal
+// overrides); Pending counts as missing.
 type InfisicalSource struct {
 	Proc      proc.Runner
 	ProjectID string
@@ -62,24 +65,47 @@ type InfisicalSource struct {
 	Env []string
 }
 
-// Read reads the root and the application folder of the environment.
+// ServersFolder is the Infisical folder holding one folder per server.
+const ServersFolder = "/_servers"
+
+// aliasRe is a server alias that is a single safe folder name.
+var aliasRe = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
+
+// Read reads the application folder of the environment, then its server
+// folder (or the root).
 func (s InfisicalSource) Read(ctx context.Context, environment string) (Data, error) {
 	d := Data{}
-	for _, part := range []struct {
-		path string
-		keys []string
-	}{{"/", HostKeys()}, {s.AppPath, AppKeys()}} {
-		values, err := s.export(ctx, environment, part.path)
-		if err != nil {
-			return nil, err
+	if err := s.readInto(ctx, d, environment, s.AppPath, AppKeys()); err != nil {
+		return nil, err
+	}
+	hostPath := "/"
+	if alias := d["DOCKER_DEPLOY_HOST"]; alias != "" {
+		if !aliasRe.MatchString(alias) || alias == "." || alias == ".." {
+			return nil, fmt.Errorf("%s:%s: DOCKER_DEPLOY_HOST %q is not a server folder name", environment, s.AppPath, alias)
 		}
-		for _, key := range part.keys {
-			if v := values[key]; v != "" {
-				d[key] = v
-			}
+		hostPath = ServersFolder + "/" + alias
+	}
+	if err := s.readInto(ctx, d, environment, hostPath, HostKeys()); err != nil {
+		if hostPath != "/" {
+			return nil, fmt.Errorf("server '%s' has no readable %s/ (%w)", d["DOCKER_DEPLOY_HOST"], hostPath, err)
 		}
+		return nil, err
 	}
 	return d, nil
+}
+
+// readInto copies keys that are present in the folder at path into d.
+func (s InfisicalSource) readInto(ctx context.Context, d Data, environment, path string, keys []string) error {
+	values, err := s.export(ctx, environment, path)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		if v := values[key]; present(v) {
+			d[key] = v
+		}
+	}
+	return nil
 }
 
 func (s InfisicalSource) export(ctx context.Context, environment, path string) (map[string]string, error) {
@@ -118,7 +144,10 @@ func lastLine(s string) string {
 
 // Target is one environment's container, built from its Data.
 type Target struct {
-	Environment   string
+	Environment string
+	// Server is the server alias (DOCKER_DEPLOY_HOST), empty when the
+	// coordinates come from the environment's root.
+	Server        string
 	Host          string
 	User          string
 	Password      string // never printed or recorded
@@ -152,7 +181,7 @@ func NewTarget(environment string, d Data, auth string) (Target, error) {
 			missing = append(missing, k)
 		}
 	}
-	t := Target{Environment: environment, Host: d["DOCKER_SSH_HOST"], User: d["DOCKER_SSH_USER"], Password: d["DOCKER_SSH_PASS"],
+	t := Target{Environment: environment, Server: d["DOCKER_DEPLOY_HOST"], Host: d["DOCKER_SSH_HOST"], User: d["DOCKER_SSH_USER"], Password: d["DOCKER_SSH_PASS"],
 		ComposePath: d["DOCKER_COMPOSE_PATH"], ComposeScript: d["DOCKER_COMPOSE_SCRIPT"], Variant: d["DOCKER_CONTAINER_VARIANT"],
 		Image: d["DOCKER_IMAGE"], ImageVersion: d["DOCKER_IMAGE_VERSION"], Strategy: d["DOCKER_DEPLOY_STRATEGY"],
 		Enabled: !slices.Contains([]string{"false", "0", "no", "off"}, strings.ToLower(d["DOCKER_DEPLOY_ENABLED"]))}

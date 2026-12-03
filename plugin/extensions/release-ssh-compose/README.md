@@ -21,6 +21,16 @@ release extension's `deploy` skill details. It is a native provider: `preflight`
 - `verify` waits until the container is healthy and checks that its version
   label is the released version.
 
+With `source: infisical` it reads the application folder
+(`infisical_app_path`) first. When that folder sets `DOCKER_DEPLOY_HOST`,
+the server's keys (`DOCKER_SSH_HOST`, `DOCKER_SSH_USER`,
+`DOCKER_SSH_PASS`, `DOCKER_COMPOSE_PATH`, `DOCKER_COMPOSE_SCRIPT`) come
+from `/_servers/<DOCKER_DEPLOY_HOST>/` of the same environment; without
+it, from the environment's root. A value of `PENDIENTE` counts as
+missing, and a missing key is named, never its value. The Infisical
+project id and domain are personal (`scope: user`) settings:
+`nerv-release configure --set ssh-compose.infisical_project_id=<id>`.
+
 An environment whose `DOCKER_DEPLOY_ENABLED` is off, or whose
 `DOCKER_IMAGE_VERSION` points at other releases, is skipped; one with no
 `DOCKER_IMAGE_VERSION` is refused. It needs `docker` and `ssh`, plus `sshpass`

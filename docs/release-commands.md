@@ -131,7 +131,7 @@ What has no equivalent (npm and NuGet pushes, `pipeline.sync`,
 file gets a `TODO(nerv-release migrate):` comment where it applies. The
 personal `release-ssh-compose` keys of a `pipeline:` (`ssh_auth`,
 `ssh_key_file`, `ssh_known_hosts`, `ssh_connect_timeout`,
-`infisical_domain`) are dropped from the repository file and never
+`infisical_project_id`, `infisical_domain`) are dropped from the repository file and never
 written to the global `release.yaml`, with or without `--user`: a cloned
 repository must not set a key file, a known_hosts file or an Infisical
 domain for every repository of the user. Each one is printed under
@@ -204,6 +204,6 @@ comes from its `config`; when unset, from `deploy.providers.<provider>.<key>`
 in the global `release.yaml`; otherwise from the provider's default. A
 `scope: user` key (credentials, local paths: `release-ssh-compose`'s
 `ssh_auth`, `ssh_key_file`, `ssh_known_hosts`, `ssh_connect_timeout`,
-`infisical_domain`) belongs only in the global file, set with
+`infisical_project_id`, `infisical_domain`) belongs only in the global file, set with
 `nerv-release configure`. The full contract is the `deploy` skill's
 [configuration section](../plugin/release/skills/deploy/SKILL.md#2-configuration).

@@ -179,3 +179,13 @@ func TestLoad_Publish(t *testing.T) {
 		t.Errorf("publish: maybe: %v, want refused", err)
 	}
 }
+
+// server-upgrade S4: the Infisical project id is global (scope: user), so a
+// repository's target config: may not set it.
+func TestLoad_RefusesTheInfisicalProjectIDInATargetConfig(t *testing.T) {
+	_, err := load(t, "deploy:\n  host: github\n  targets:\n    - name: staging\n      provider: ssh-compose\n      config:\n        environment: staging\n        infisical_project_id: p-1\n")
+	want := "deploy.targets[0].config.infisical_project_id is a personal key (scope: user)"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("Load = %v, want it to contain %q", err, want)
+	}
+}

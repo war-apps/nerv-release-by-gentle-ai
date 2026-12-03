@@ -13,7 +13,9 @@
 #
 # Ported from nerv's plugins/release-ssh-compose/provider.yaml for U3's
 # config layer (its scope: user keys: ssh_auth, ssh_key_file,
-# infisical_domain, ssh_known_hosts, ssh_connect_timeout). The deploy run
+# infisical_project_id, infisical_domain, ssh_known_hosts,
+# ssh_connect_timeout). With source infisical the server keys come from
+# /_servers/<DOCKER_DEPLOY_HOST>/ when the app folder names one. The deploy run
 # itself (preflight/publish/deploy/verify, internal/deployrun) is U4.
 name: ssh-compose
 extension: release
@@ -32,7 +34,7 @@ config:
     default: env
     prompt: Where the deploy data comes from (env or infisical)
   - key: infisical_project_id
-    scope: repo
+    scope: user
     type: string
     prompt: The Infisical project id (source infisical)
   - key: infisical_app_path
