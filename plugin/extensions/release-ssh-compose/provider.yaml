@@ -69,6 +69,16 @@ config:
     type: string
     default: 10s
     prompt: The SSH connection timeout (a Go duration)
+  - key: plink_path
+    scope: user
+    type: string
+    default: 'C:\Program Files\PuTTY\plink.exe'
+    prompt: PuTTY's plink.exe, used on Windows for ssh_auth password
+  - key: allow_local
+    scope: user
+    type: bool
+    default: false
+    prompt: Run a server that is this machine locally with bash, without SSH (true or false)
   - key: update_timeout
     scope: repo
     type: string

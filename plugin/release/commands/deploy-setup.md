@@ -100,7 +100,7 @@ Show the whole `deploy:` section as one YAML block:
 
 `scope: user` keys (`ssh_auth`, `ssh_key_file`, `ssh_known_hosts`,
 `ssh_connect_timeout`, `infisical_project_id`,
-`infisical_domain`) never go into the repository:
+`infisical_domain`, `plink_path`, `allow_local`) never go into the repository:
 they belong in the user configuration under `deploy.providers.<provider>.`,
 which `nerv-release configure` edits. List the ones the user still has to set.
 

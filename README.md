@@ -269,8 +269,8 @@ and `deploy:` sections:
   block (the seed `nerv-release init` and the setup commands use) and
   every provider key a manifest marks `scope: user`: today
   `release-ssh-compose`'s `ssh_auth`, `ssh_key_file`, `ssh_known_hosts`,
-  `ssh_connect_timeout`, `infisical_project_id` and
-  `infisical_domain`. Every other key is
+  `ssh_connect_timeout`, `infisical_project_id`,
+  `infisical_domain`, `plink_path` and `allow_local`. Every other key is
   repository scope.
 
 A minimal repository file:

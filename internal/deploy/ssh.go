@@ -32,6 +32,10 @@ type SSH struct {
 	// Env is the base environment of ssh (without the deploy secrets);
 	// auth password adds SSHPASS to it.
 	Env []string
+	// GOOS is the operating system; on windows, auth password runs
+	// through Plink (PuTTY's plink.exe) instead of sshpass.
+	GOOS  string
+	Plink string
 }
 
 // Keepalives: a dead link fails the session after about 45s instead of
@@ -59,6 +63,9 @@ func (s SSH) Run(ctx context.Context, t Target, remote string, stream io.Writer)
 	}
 	if s.Port < 1 || s.Port > 65535 {
 		return "", fmt.Errorf("ssh.port %d is not a port", s.Port)
+	}
+	if s.usesPlink() {
+		return s.runPlink(ctx, t, remote, stream)
 	}
 	// Every value is an option argument (-o key="value", -p, -l, -i) and
 	// the host comes after --, so none can be read as an option. An -o
@@ -92,7 +99,7 @@ func (s SSH) Run(ctx context.Context, t Target, remote string, stream io.Writer)
 // runLocal runs the command on this machine with bash -c: a local target
 // needs no ssh, user, password nor host key.
 func (s SSH) runLocal(ctx context.Context, t Target, remote string, stream io.Writer) (string, error) {
-	c := proc.Command{Name: "bash", Args: []string{"-c", remote}, Env: append([]string(nil), s.Env...)}
+	c := proc.Command{Name: "bash", Args: []string{"-c", remote}, Env: localEnv(s.Env)}
 	if stream != nil {
 		c.Stdout, c.Stderr = stream, stream
 	}
@@ -108,6 +115,27 @@ func (s SSH) runLocal(ctx context.Context, t Target, remote string, stream io.Wr
 		return string(res.Stdout), fmt.Errorf("%s: %v%s", t.Where(), err, detail)
 	}
 	return string(res.Stdout), nil
+}
+
+// localEnvNames are the variables a local command keeps: what bash and
+// docker need to run, nothing that may hold a credential.
+var localEnvNames = []string{"PATH", "PATHEXT", "HOME", "USERPROFILE", "SYSTEMROOT", "COMSPEC", "TEMP", "TMP", "TMPDIR",
+	"LANG", "LC_ALL", "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CONTEXT"}
+
+// localEnv keeps only localEnvNames from env (names compared without case,
+// as Windows does).
+func localEnv(env []string) []string {
+	var out []string
+	for _, kv := range env {
+		name, _, _ := strings.Cut(kv, "=")
+		for _, keep := range localEnvNames {
+			if strings.EqualFold(name, keep) {
+				out = append(out, kv)
+				break
+			}
+		}
+	}
+	return out
 }
 
 // explain turns an ssh failure into an error naming the host, never the

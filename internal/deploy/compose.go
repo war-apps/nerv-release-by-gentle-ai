@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -33,6 +34,17 @@ type ComposeDeps struct {
 	// IsLocal reports whether a DOCKER_SSH_HOST is this machine; nil means
 	// IsLocalHost.
 	IsLocal func(string) bool
+	// GOOS is the operating system; empty means runtime.GOOS.
+	GOOS string
+	// Stat checks plink_path in the preflight; nil means os.Stat.
+	Stat func(string) (os.FileInfo, error)
+}
+
+func (d ComposeDeps) goos() string {
+	if d.GOOS != "" {
+		return d.GOOS
+	}
+	return runtime.GOOS
 }
 
 // composeRequest is the part of the provider request (the common
@@ -103,9 +115,19 @@ func composeOp(ctx context.Context, op string, stdin io.Reader, deps ComposeDeps
 		if err != nil {
 			return fail("%v", err)
 		}
+		// plink is a path, not a name on PATH: it is checked here.
+		if deps.goos() == "windows" && cfg.ssh.Auth == "password" {
+			stat := deps.Stat
+			if stat == nil {
+				stat = os.Stat
+			}
+			if _, err := stat(cfg.plink); cfg.plink == "" || err != nil {
+				return fail("plink is not installed at %q: ssh_auth password needs PuTTY's plink on Windows (set ssh-compose.plink_path, or use ssh_auth key)", cfg.plink)
+			}
+		}
 		data, _ := json.Marshal(struct {
 			Requires []string `json:"requires"`
-		}{cfg.tools()})
+		}{cfg.toolsOn(deps.goos())})
 		return provider.Response{Status: provider.StatusOK, Data: data}
 	}
 	cfg, err := composeConfig(req.Config, deps.Home)
@@ -129,7 +151,7 @@ func composeOp(ctx context.Context, op string, stdin io.Reader, deps ComposeDeps
 		isLocal = IsLocalHost
 	}
 	auth := cfg.ssh.Auth
-	if isLocal(data["DOCKER_SSH_HOST"]) {
+	if cfg.allowLocal && isLocal(data["DOCKER_SSH_HOST"]) {
 		auth = AuthLocal
 	}
 	t, err := NewTarget(cfg.environment, data, auth)
@@ -151,7 +173,7 @@ func composeOp(ctx context.Context, op string, stdin io.Reader, deps ComposeDeps
 		return answer(provider.StatusSkipped, "%s: %s", cfg.environment, d.Reason)
 	}
 	ssh := SSH{Proc: deps.Proc, Auth: cfg.ssh.Auth, KeyFile: cfg.ssh.KeyFile, KnownHosts: cfg.ssh.KnownHosts, Port: cfg.ssh.Port,
-		ConnectTimeout: cfg.ssh.ConnectTimeout, Env: env}
+		ConnectTimeout: cfg.ssh.ConnectTimeout, Env: env, GOOS: deps.goos(), Plink: cfg.plink}
 	r := Runner{SSH: ssh, Verify: cfg.verify, Release: rel, Output: deps.Output, Sleep: deps.Sleep, UpdateTimeout: cfg.updateTimeout}
 	if op == opDeploy {
 		if err := r.Update(ctx, t); err != nil {
@@ -168,19 +190,29 @@ func composeOp(ctx context.Context, op string, stdin io.Reader, deps ComposeDeps
 
 type composeSettings struct {
 	environment, source string
-	infisical           Infisical
-	ssh                 SSHConfig
-	verify              Verify
-	updateTimeout       time.Duration
+	// plink is plink.exe's path (auth password on windows).
+	plink string
+	// allowLocal lets a target whose host is this machine run locally
+	// (the user's own opt-in: never decided by the deploy data alone).
+	allowLocal    bool
+	infisical     Infisical
+	ssh           SSHConfig
+	verify        Verify
+	updateTimeout time.Duration
 }
 
 // tools are the programs the settings need besides the provider's
 // requires (docker, ssh): sshpass for password authentication, the
 // infisical CLI for source infisical.
-func (s composeSettings) tools() []string {
+// toolsOn is the tools the settings need on PATH on goos: sshpass for
+// auth password (except on windows, where plink_path is checked by the
+// preflight instead), infisical for source infisical.
+func (s composeSettings) toolsOn(goos string) []string {
 	var tools []string
 	if s.ssh.Auth == "password" {
-		tools = append(tools, "sshpass")
+		if goos != "windows" {
+			tools = append(tools, "sshpass")
+		}
 	}
 	if s.source == "infisical" {
 		tools = append(tools, "infisical")
@@ -203,6 +235,14 @@ func composeConfig(c map[string]string, home string) (composeSettings, error) {
 	s.infisical = Infisical{ProjectID: c["infisical_project_id"], AppPath: c["infisical_app_path"], Domain: c["infisical_domain"]}
 	if s.source == "infisical" && (s.infisical.ProjectID == "" || s.infisical.AppPath == "") {
 		add("config.infisical_project_id and config.infisical_app_path are required by source infisical")
+	}
+	s.plink = c["plink_path"]
+	if v := c["allow_local"]; v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			add("config.allow_local %q is not a bool", v)
+		}
+		s.allowLocal = b
 	}
 	s.ssh = SSHConfig{Auth: c["ssh_auth"], KeyFile: expandHome(c["ssh_key_file"], home), KnownHosts: expandHome(c["ssh_known_hosts"], home)}
 	if !slices.Contains(SSHAuths, s.ssh.Auth) {

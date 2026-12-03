@@ -172,10 +172,10 @@ func TestRunWizard_WritesOnConfirmation(t *testing.T) {
 func TestRunWizard_DeclinedWrite_NothingWritten(t *testing.T) {
 	deps := newDeps(t)
 	var out strings.Builder
-	// 1 "configure?" + 1 real answer (infisical_project_id) + 5 blanks
+	// 1 "configure?" + 1 real answer (infisical_project_id) + 7 blanks
 	// (the remaining ssh-compose user keys) + 1 explicit decline of the
 	// write confirmation.
-	in := strings.NewReader("y\n" + "/etc/nerv/key\n" + strings.Repeat("\n", 5) + "n\n")
+	in := strings.NewReader("y\n" + "/etc/nerv/key\n" + strings.Repeat("\n", 7) + "n\n")
 
 	if _, err := configure.RunWizard(deps, in, &out); err != nil {
 		t.Fatalf("RunWizard() error = %v", err)
