@@ -294,3 +294,36 @@ func expandHome(p, home string) string {
 	}
 	return p
 }
+
+// Connection is what reaching a release-ssh-compose server needs, read
+// from the provider's config keys (no environment nor app: a query walks
+// them itself).
+type Connection struct {
+	SSH           SSH
+	AllowLocal    bool
+	Verify        Verify
+	UpdateTimeout time.Duration
+	Infisical     Infisical
+}
+
+// ConnectionFromConfig checks the provider's connection keys in c (the
+// manifest's defaults and the user's values) with the deploy's own rules.
+func ConnectionFromConfig(c map[string]string, home, goos string, env []string, p proc.Runner) (Connection, error) {
+	keys := map[string]string{}
+	for k, v := range c {
+		keys[k] = v
+	}
+	// A query names no environment nor app: placeholders pass the checks
+	// that need them.
+	keys["environment"], keys["source"] = "-", "infisical"
+	if keys["infisical_app_path"] == "" {
+		keys["infisical_app_path"] = "/"
+	}
+	cfg, err := composeConfig(keys, home)
+	if err != nil {
+		return Connection{}, err
+	}
+	ssh := SSH{Proc: p, Auth: cfg.ssh.Auth, KeyFile: cfg.ssh.KeyFile, KnownHosts: cfg.ssh.KnownHosts, Port: cfg.ssh.Port,
+		ConnectTimeout: cfg.ssh.ConnectTimeout, Env: env, GOOS: goos, Plink: cfg.plink}
+	return Connection{SSH: ssh, AllowLocal: cfg.allowLocal, Verify: cfg.verify, UpdateTimeout: cfg.updateTimeout, Infisical: cfg.infisical}, nil
+}

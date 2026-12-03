@@ -39,6 +39,9 @@ Engine commands:
   setup --import [--force] [--dry-run]
                          Import a semantic-release configuration into the
                          release: section (see "nerv-release setup --help")
+  upgrade-check [plan|apply <env>/<app>] [flags]
+                         Report what to update on the servers, or update one
+                         instance (see "nerv-release upgrade-check --help")
   migrate [--cwd <dir>] [--user] [--dry-run]
                          Convert the legacy release and deploy sections nerv
                          moved into release.yaml (see "nerv-release migrate --help")
@@ -156,6 +159,8 @@ func run(args []string, stdout, stderr io.Writer, opts options) int {
 		return runBuild(args[1:], stdout, stderr, opts)
 	case "deploy":
 		return runDeploy(args[1:], stdout, stderr, opts)
+	case "upgrade-check":
+		return runUpgradeCheck(args[1:], stdout, stderr, opts)
 	case "install":
 		return runInstall(args[1:], stdout, stderr, opts)
 	case "upgrade":

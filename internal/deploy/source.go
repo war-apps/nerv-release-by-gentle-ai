@@ -63,6 +63,9 @@ type InfisicalSource struct {
 	Domain string
 	// Env is the CLI's environment (it needs HOME for the session).
 	Env []string
+	// RequireServer refuses an application without DOCKER_DEPLOY_HOST
+	// instead of reading the environment's root (the query's rule).
+	RequireServer bool
 }
 
 // ServersFolder is the Infisical folder holding one folder per server.
@@ -79,6 +82,9 @@ func (s InfisicalSource) Read(ctx context.Context, environment string) (Data, er
 		return nil, err
 	}
 	hostPath := "/"
+	if d["DOCKER_DEPLOY_HOST"] == "" && s.RequireServer {
+		return nil, fmt.Errorf("%s:%s: no DOCKER_DEPLOY_HOST", environment, s.AppPath)
+	}
 	if alias := d["DOCKER_DEPLOY_HOST"]; alias != "" {
 		if !aliasRe.MatchString(alias) || alias == "." || alias == ".." {
 			return nil, fmt.Errorf("%s:%s: DOCKER_DEPLOY_HOST %q is not a server folder name", environment, s.AppPath, alias)

@@ -79,6 +79,11 @@ config:
     type: bool
     default: false
     prompt: Run a server that is this machine locally with bash, without SSH (true or false)
+  - key: upgrade_environments
+    scope: user
+    type: string
+    default: development staging production-blue production-green
+    prompt: The Infisical environments nerv-release upgrade-check walks, space-separated
   - key: update_timeout
     scope: repo
     type: string
