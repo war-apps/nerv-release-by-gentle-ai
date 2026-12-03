@@ -21,7 +21,11 @@ import (
 type ComposeDeps struct {
 	// Proc runs infisical, ssh and sshpass.
 	Proc proc.Runner
-	// Getenv reads the NERV_DEPLOY_* data of source env.
+	// InventoryPath is the user's global release.yaml, whose
+	// deploy.servers and deploy.instances are source config's data.
+	InventoryPath string
+	// Getenv reads the NERV_DEPLOY_* data of source env and the password
+	// variables (password_env) of source config.
 	Getenv func(string) string
 	// Home expands a leading ~/ in the key and known_hosts files.
 	Home string
@@ -139,8 +143,11 @@ func composeOp(ctx context.Context, op string, stdin io.Reader, deps ComposeDeps
 		env = os.Environ()
 	}
 	var src Source = EnvSource{Getenv: deps.Getenv}
-	if cfg.source == "infisical" {
+	switch cfg.source {
+	case "infisical":
 		src = InfisicalSource{Proc: deps.Proc, ProjectID: cfg.infisical.ProjectID, AppPath: cfg.infisical.AppPath, Domain: cfg.infisical.Domain, Env: env}
+	case "config":
+		src = ConfigSource{Path: deps.InventoryPath, App: cfg.app, Getenv: deps.Getenv}
 	}
 	data, err := src.Read(ctx, cfg.environment)
 	if err != nil {
@@ -190,6 +197,8 @@ func composeOp(ctx context.Context, op string, stdin io.Reader, deps ComposeDeps
 
 type composeSettings struct {
 	environment, source string
+	// app is the instance's application (source config).
+	app string
 	// plink is plink.exe's path (auth password on windows).
 	plink string
 	// allowLocal lets a target whose host is this machine run locally
@@ -225,12 +234,15 @@ func (s composeSettings) toolsOn(goos string) []string {
 func composeConfig(c map[string]string, home string) (composeSettings, error) {
 	var problems []string
 	add := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
-	s := composeSettings{environment: c["environment"], source: c["source"]}
+	s := composeSettings{environment: c["environment"], source: c["source"], app: c["app"]}
 	if s.environment == "" {
 		add("config.environment is required")
 	}
 	if !slices.Contains(Sources, s.source) {
 		add("config.source %q must be one of %s", s.source, strings.Join(Sources, ", "))
+	}
+	if s.source == "config" && s.app == "" {
+		add("config.app is required by source config (set source: env for the NERV_DEPLOY_* variables)")
 	}
 	s.infisical = Infisical{ProjectID: c["infisical_project_id"], AppPath: c["infisical_app_path"], Domain: c["infisical_domain"]}
 	if s.source == "infisical" && (s.infisical.ProjectID == "" || s.infisical.AppPath == "") {

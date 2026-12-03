@@ -27,12 +27,16 @@ config:
   - key: environment
     scope: repo
     type: string
-    prompt: The environment (an Infisical environment slug with source infisical)
+    prompt: The environment (an environment of deploy.instances with source config, an Infisical environment slug with source infisical)
   - key: source
     scope: repo
     type: string
-    default: env
-    prompt: Where the deploy data comes from (env or infisical)
+    default: config
+    prompt: Where the deploy data comes from (config, your global release.yaml's deploy.servers and deploy.instances; env; or infisical)
+  - key: app
+    scope: repo
+    type: string
+    prompt: The application of deploy.instances.<environment> this target updates (source config)
   - key: infisical_project_id
     scope: user
     type: string

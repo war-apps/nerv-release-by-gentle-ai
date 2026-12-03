@@ -8,10 +8,12 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
 	"github.com/war-apps/nerv-kit-by-gentle-ai/runner"
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deploy"
@@ -20,6 +22,7 @@ import (
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/releaseplan"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/releaserun"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/versioning"
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/workflowconfig"
 )
 
 // usage lists every verb R-S2 plans for nerv-release
@@ -253,6 +256,7 @@ func runDeploySSHCompose(op string, stdout, stderr io.Writer, opts options) int 
 	defer stop()
 	return deploy.RunComposeOp(ctx, op, stdin, stdout, deploy.ComposeDeps{
 		Proc: runner, Getenv: getenv, Home: home, Output: stderr, Sleep: opts.DeploySleep,
+		InventoryPath: aiworkflow.UserConfigPath(home, runtime.GOOS, workflowconfig.Tool),
 	})
 }
 
