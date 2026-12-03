@@ -171,3 +171,16 @@ func TestReleasePlugin_UpgradeCheckDrivesTheCLIWithoutData(t *testing.T) {
 		}
 	}
 }
+
+// server-upgrade S7: a full /release:ship names every server update of
+// its ssh-compose targets (environment, app, server) with the core's exact
+// command before the deploy's yes, and that yes covers them explicitly.
+func TestReleasePlugin_ShipNamesTheServerUpdatesBeforeItsYes(t *testing.T) {
+	data, err := fs.ReadFile(CoreFS(), "commands/ship.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertContainsAll(t, "commands/ship.md", string(data),
+		"nerv-release upgrade-check plan <environment>/<app>", "`release-ssh-compose`", "server alias",
+		"names every server update")
+}
