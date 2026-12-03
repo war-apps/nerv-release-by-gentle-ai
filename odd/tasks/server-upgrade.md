@@ -23,7 +23,7 @@ Branch: `feature/server-upgrade-core-and-check` (off `develop`). Delivery: `ask-
 | T3 | S3, S4 (plink path) | inline | done | 4150685 |
 | T4 | S6, S4 (environments, git host lookup) — Go `nerv-release upgrade-check` | inline | done | 9134ef9 |
 | T5 | S6 — `/release:upgrade-check` command + docs | inline | done | 17c17d6 |
-| T6 | S7 — `/release:ship` + deploy docs | inline | done | (this commit) |
+| T6 | S7 — `/release:ship` + deploy docs | inline | done | 31edf9a |
 
 Risk: T1–T3 item 2 (SSH credentials) and item 3 (ssh-compose config contract) — each gets its own commit and an independent verifier.
 
@@ -34,4 +34,7 @@ Risk: T1–T3 item 2 (SSH credentials) and item 3 (ssh-compose config contract) 
 - **L3 (user):** "usa targets declarados pero que sean globales no por repo" — then clarified: "en cada repo deberia poder configurarse a donde va cada imagen". Reading: server/credential/Infisical data global; per-repo only the destination of each image (S4, S5).
 - **L4 (exploration):** gaps in the Go core — no `/_servers` model, no `PENDIENTE`, no local server, no plink/Windows, no rolling-tag resolution, no query. `infisical_project_id` is `scope: repo` today (`provider.yaml`); a repo file setting a user-scope key is refused by `deployconfig.Load`.
 - **L5 (2026-12-03, user):** "no quiero tener ninguna dependencia con infisical" — then, after clarifying what ssh-compose reads from Infisical: "bueno continua usando infisical, y termina de implementar lo pedido". Infisical stays; the plan is unchanged.
-- **Next:** T1.
+- **L6 (security review, T2):** a host value in the deploy data alone made a target local (code execution on the operator's machine for whoever edits Infisical). Fixed in T3: local needs the personal `allow_local` opt-in (default false) and runs with a minimal environment.
+- **L7 (design):** plink is a path, not a PATH name, so the preflight checks `plink_path` itself on Windows instead of listing it in `requires`. New personal keys: `plink_path`, `allow_local`, `upgrade_environments`. Tests that encoded sshpass on a Windows host now pin `GOOS` or skip that case on Windows.
+- **L8 (evidence):** full `go test ./...` green after each task (T1–T6); RED observed before each implementation.
+- **Next:** independent verifier over S1–S8 (risk items 2 and 3), then report.
