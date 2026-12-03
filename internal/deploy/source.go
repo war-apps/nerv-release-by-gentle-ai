@@ -161,19 +161,39 @@ type Target struct {
 	Strategy     string
 	// Enabled is false for DOCKER_DEPLOY_ENABLED false, 0, no or off.
 	Enabled bool
+	// Local is true when Host is this machine: its commands run here with
+	// bash -c, without ssh, user or password.
+	Local bool
 }
+
+// AuthLocal is the auth NewTarget takes for a target whose host is this
+// machine (see IsLocalHost).
+const AuthLocal = "local"
 
 // String describes the target without its password.
 func (t Target) String() string {
-	return fmt.Sprintf("%s %s@%s %s", t.Environment, t.User, t.Host, t.Container)
+	return fmt.Sprintf("%s %s %s", t.Environment, t.Where(), t.Container)
+}
+
+// Where is user@host, or "<host> (local)" for a local target.
+func (t Target) Where() string {
+	if t.Local {
+		return t.Host + " (local)"
+	}
+	return t.User + "@" + t.Host
 }
 
 // NewTarget builds the environment's target; a missing required key is an
-// error naming every missing one (DOCKER_SSH_PASS only with auth password).
+// error naming every missing one (DOCKER_SSH_PASS only with auth password;
+// neither DOCKER_SSH_USER nor DOCKER_SSH_PASS with AuthLocal).
 func NewTarget(environment string, d Data, auth string) (Target, error) {
-	required := []string{"DOCKER_SSH_HOST", "DOCKER_SSH_USER", "DOCKER_COMPOSE_PATH", "DOCKER_COMPOSE_SCRIPT", "DOCKER_CONTAINER_NAME", "DOCKER_CONTAINER_VARIANT"}
-	if auth == "password" {
-		required = append(required, "DOCKER_SSH_PASS")
+	required := []string{"DOCKER_SSH_HOST", "DOCKER_COMPOSE_PATH", "DOCKER_COMPOSE_SCRIPT", "DOCKER_CONTAINER_NAME", "DOCKER_CONTAINER_VARIANT"}
+	switch auth {
+	case AuthLocal:
+	case "password":
+		required = append(required, "DOCKER_SSH_USER", "DOCKER_SSH_PASS")
+	default:
+		required = append(required, "DOCKER_SSH_USER")
 	}
 	var missing []string
 	for _, k := range required {
@@ -184,14 +204,22 @@ func NewTarget(environment string, d Data, auth string) (Target, error) {
 	t := Target{Environment: environment, Server: d["DOCKER_DEPLOY_HOST"], Host: d["DOCKER_SSH_HOST"], User: d["DOCKER_SSH_USER"], Password: d["DOCKER_SSH_PASS"],
 		ComposePath: d["DOCKER_COMPOSE_PATH"], ComposeScript: d["DOCKER_COMPOSE_SCRIPT"], Variant: d["DOCKER_CONTAINER_VARIANT"],
 		Image: d["DOCKER_IMAGE"], ImageVersion: d["DOCKER_IMAGE_VERSION"], Strategy: d["DOCKER_DEPLOY_STRATEGY"],
-		Enabled: !slices.Contains([]string{"false", "0", "no", "off"}, strings.ToLower(d["DOCKER_DEPLOY_ENABLED"]))}
+		Enabled: !slices.Contains([]string{"false", "0", "no", "off"}, strings.ToLower(d["DOCKER_DEPLOY_ENABLED"])),
+		Local:   auth == AuthLocal}
+	if t.Local {
+		t.User, t.Password = "", ""
+	}
 	if d["DOCKER_CONTAINER_NAME"] != "" && t.Variant != "" {
 		t.Container = d["DOCKER_CONTAINER_NAME"] + "-" + t.Variant
 	}
 	if len(missing) > 0 {
 		return t, fmt.Errorf("%s: missing %s: %w", environment, strings.Join(missing, ", "), ErrIncompleteData)
 	}
-	if err := checkDestination(t.User, t.Host); err != nil {
+	check := checkDestination
+	if t.Local {
+		check = func(_, host string) error { return checkHost(host) }
+	}
+	if err := check(t.User, t.Host); err != nil {
 		return t, fmt.Errorf("%s: %v: %w", environment, err, ErrIncompleteData)
 	}
 	return t, nil

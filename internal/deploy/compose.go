@@ -30,6 +30,9 @@ type ComposeDeps struct {
 	Output io.Writer
 	// Sleep waits between health checks; nil means a real wait.
 	Sleep func(context.Context, time.Duration) error
+	// IsLocal reports whether a DOCKER_SSH_HOST is this machine; nil means
+	// IsLocalHost.
+	IsLocal func(string) bool
 }
 
 // composeRequest is the part of the provider request (the common
@@ -121,7 +124,15 @@ func composeOp(ctx context.Context, op string, stdin io.Reader, deps ComposeDeps
 	if err != nil {
 		return fail("%v", err)
 	}
-	t, err := NewTarget(cfg.environment, data, cfg.ssh.Auth)
+	isLocal := deps.IsLocal
+	if isLocal == nil {
+		isLocal = IsLocalHost
+	}
+	auth := cfg.ssh.Auth
+	if isLocal(data["DOCKER_SSH_HOST"]) {
+		auth = AuthLocal
+	}
+	t, err := NewTarget(cfg.environment, data, auth)
 	if !t.Enabled {
 		return answer(provider.StatusSkipped, "%s: DOCKER_DEPLOY_ENABLED is off", cfg.environment)
 	}
@@ -146,7 +157,7 @@ func composeOp(ctx context.Context, op string, stdin io.Reader, deps ComposeDeps
 		if err := r.Update(ctx, t); err != nil {
 			return fail("%s: %v", cfg.environment, err)
 		}
-		return answer(provider.StatusOK, "%s: %s updated on %s", cfg.environment, t.Container, t.Host)
+		return answer(provider.StatusOK, "%s: %s updated on %s", cfg.environment, t.Container, t.Where())
 	}
 	res := r.Check(ctx, t)
 	if res.Status != StatusDeployed {

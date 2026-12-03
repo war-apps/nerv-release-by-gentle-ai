@@ -46,6 +46,9 @@ const (
 // file values are checked first (see checkDestination): ssh would read a
 // value starting with - as an option.
 func (s SSH) Run(ctx context.Context, t Target, remote string, stream io.Writer) (string, error) {
+	if t.Local {
+		return s.runLocal(ctx, t, remote, stream)
+	}
 	if err := checkDestination(t.User, t.Host); err != nil {
 		return "", err
 	}
@@ -82,6 +85,27 @@ func (s SSH) Run(ctx context.Context, t Target, remote string, stream io.Writer)
 	res, err := s.Proc.Run(ctx, c)
 	if err != nil {
 		return string(res.Stdout), s.explain(t, err, res)
+	}
+	return string(res.Stdout), nil
+}
+
+// runLocal runs the command on this machine with bash -c: a local target
+// needs no ssh, user, password nor host key.
+func (s SSH) runLocal(ctx context.Context, t Target, remote string, stream io.Writer) (string, error) {
+	c := proc.Command{Name: "bash", Args: []string{"-c", remote}, Env: append([]string(nil), s.Env...)}
+	if stream != nil {
+		c.Stdout, c.Stderr = stream, stream
+	}
+	res, err := s.Proc.Run(ctx, c)
+	if err != nil {
+		if errors.Is(err, exec.ErrNotFound) {
+			return string(res.Stdout), fmt.Errorf("%s: bash is not on PATH (a local server runs its compose script with bash)", t.Where())
+		}
+		detail := strings.TrimSpace(string(res.Stderr))
+		if detail != "" {
+			detail = ": " + lastLine(detail)
+		}
+		return string(res.Stdout), fmt.Errorf("%s: %v%s", t.Where(), err, detail)
 	}
 	return string(res.Stdout), nil
 }
@@ -146,6 +170,11 @@ func checkDestination(user, host string) error {
 	if !userRe.MatchString(user) {
 		return fmt.Errorf("DOCKER_SSH_USER %q is not a valid user (letters, digits, ., _, @, \\ and -, not starting with -)", user)
 	}
+	return checkHost(host)
+}
+
+// checkHost accepts a hostname or an IP address.
+func checkHost(host string) error {
 	if net.ParseIP(host) == nil && !hostnameRe.MatchString(host) {
 		return fmt.Errorf("DOCKER_SSH_HOST %q is not a hostname or an IP address", host)
 	}

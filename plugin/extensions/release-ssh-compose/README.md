@@ -31,6 +31,13 @@ missing, and a missing key is named, never its value. The Infisical
 project id and domain are personal (`scope: user`) settings:
 `nerv-release configure --set ssh-compose.infisical_project_id=<id>`.
 
+A server whose `DOCKER_SSH_HOST` is this machine (a loopback address,
+`localhost`, the machine's host name, or an address of one of its
+interfaces) is local: its compose script and checks run here with
+`bash -c`, with no ssh, user, password or pinned host key, so it only
+needs `DOCKER_SSH_HOST`, `DOCKER_COMPOSE_PATH` and `DOCKER_COMPOSE_SCRIPT`.
+On Windows that needs a `bash` on `PATH` (Git Bash).
+
 An environment whose `DOCKER_DEPLOY_ENABLED` is off, or whose
 `DOCKER_IMAGE_VERSION` points at other releases, is skipped; one with no
 `DOCKER_IMAGE_VERSION` is refused. It needs `docker` and `ssh`, plus `sshpass`
