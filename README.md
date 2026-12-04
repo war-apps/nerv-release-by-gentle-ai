@@ -85,7 +85,10 @@ machine with neither (a fresh install) every provider this build bundles
 is installed. When nerv's own `release@nerv` or one of its providers is
 enabled, it is disabled only after a successful install, and no other
 nerv plugin is ever touched. On a terminal it then offers the
-`nerv-release configure` wizard (`--no-configure` skips the offer).
+`nerv-release configure` wizard (`--no-configure` skips the offer). When
+that same version was already installed, the offer becomes
+`nerv-release <version> is already installed. Change the configuration?
+[y/N]`: the wizard runs only on a `y`.
 
 ### Upgrade
 
