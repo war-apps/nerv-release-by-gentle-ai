@@ -9,11 +9,15 @@ import (
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/artifact"
 )
 
-// hooklessProject is a bash project without hooks whose build and package
-// stages append to marker with the dry-run flag they saw.
-func hooklessProject(name, marker string) string {
+// hooklessProject is a bash project without hooks whose build stage
+// appends "build" to marker; with readsDryRun it appends "build dry=<flag>",
+// reading NERV_RELEASE_DRY_RUN.
+func hooklessProject(name, marker string, readsDryRun bool) string {
 	line := func(what string) string {
-		return `{ run: 'echo "` + what + ` dry=$NERV_RELEASE_DRY_RUN" >> "` + filepath.ToSlash(marker) + `"' }`
+		if readsDryRun {
+			what += " dry=$NERV_RELEASE_DRY_RUN"
+		}
+		return `{ run: 'echo "` + what + `" >> "` + filepath.ToSlash(marker) + `"' }`
 	}
 	return "    - name: " + name + "\n      path: .\n      build: bash\n      stages:\n        build: " + line("build") + "\n" +
 		`        package: { run: 'echo "$NERV_RELEASE_VERSION" > "$NERV_RELEASE_OUTPUTS_DIR/` + name + `.txt"' }` + "\n"
@@ -27,7 +31,7 @@ func TestIntegration_ReleaseReusesTheDryRunBuild(t *testing.T) {
 	releaseEnv(t)
 	marker := filepath.Join(t.TempDir(), "marker.log")
 	origin, work := newReleaseRepos(t)
-	work.write(".ai-workflow/release.yaml", "release:\n  projects:\n"+hooklessProject("widgets", marker))
+	work.write(".ai-workflow/release.yaml", "release:\n  projects:\n"+hooklessProject("widgets", marker, false))
 	work.commit("chore: init", "a.txt")
 	work.git("tag", "v1.0.0")
 	work.commit("feat: add gadgets", "b.txt")
@@ -67,7 +71,7 @@ func TestIntegration_ReleaseReusesTheDryRunBuild(t *testing.T) {
 	if code, _, stderr := runReleaseCommand(t, "--cwd", work.dir, "--yes", "--force", "--rebuild"); code != 0 {
 		t.Fatalf("--rebuild: exit %d\n%s", code, stderr)
 	}
-	if got := readMarker(t, marker); len(got) != 1 || got[0] != "build dry=false" {
+	if got := readMarker(t, marker); len(got) != 1 || got[0] != "build" {
 		t.Errorf("--rebuild marker %q", got)
 	}
 
@@ -82,7 +86,35 @@ func TestIntegration_ReleaseReusesTheDryRunBuild(t *testing.T) {
 	if code != 0 || !strings.Contains(stderr, "not reusing the dry run's build: the dry run built origin commit") {
 		t.Fatalf("moved origin: exit %d\n%s", code, stderr)
 	}
-	if got := readMarker(t, marker); len(got) != 1 || got[0] != "build dry=false" {
+	if got := readMarker(t, marker); len(got) != 1 || got[0] != "build" {
 		t.Errorf("moved origin marker %q", got)
+	}
+}
+
+// A stage that reads NERV_RELEASE_DRY_RUN may build something else in the
+// dry run: such a project is never reused.
+func TestIntegration_ReleaseDoesNotReuseAStageThatReadsDryRun(t *testing.T) {
+	requireReleaseToolchain(t)
+	releaseEnv(t)
+	marker := filepath.Join(t.TempDir(), "marker.log")
+	_, work := newReleaseRepos(t)
+	work.write(".ai-workflow/release.yaml", "release:\n  projects:\n"+hooklessProject("widgets", marker, true))
+	work.commit("chore: init", "a.txt")
+	work.git("tag", "v1.0.0")
+	work.commit("feat: add gadgets", "b.txt")
+	work.git("push", "-q", "origin", "main", "--tags")
+
+	if code, _, stderr := runReleaseCommand(t, "--cwd", work.dir, "--dry-run"); code != 0 {
+		t.Fatalf("dry run: exit %d\n%s", code, stderr)
+	}
+	if _, err := os.Stat(artifact.CandidateRoot(work.dir)); !os.IsNotExist(err) {
+		t.Errorf("a build was kept for reuse: %v", err)
+	}
+	os.Remove(marker)
+	if code, _, stderr := runReleaseCommand(t, "--cwd", work.dir, "--yes"); code != 0 {
+		t.Fatalf("release: exit %d\n%s", code, stderr)
+	}
+	if got := readMarker(t, marker); len(got) != 1 || got[0] != "build dry=false" {
+		t.Errorf("marker %q: the pipeline did not run again", got)
 	}
 }

@@ -64,8 +64,10 @@ Flags:
                             notes cover the commits since that release
   --dry-run                Run the pipeline and the prepare hooks in the
                             clone, but write no artifact; a project without
-                            prepare hooks keeps its build under
-                            .nerv/candidates/ for the real build to reuse
+                            prepare hooks, and with no stage command that
+                            mentions NERV_RELEASE_DRY_RUN, keeps its build
+                            under .nerv/candidates/ for the real build to
+                            reuse
   --rebuild                Run the pipeline even when a dry run's build can
                             be reused (by default a real build reuses the
                             dry run's build of the same origin commit,
@@ -520,6 +522,28 @@ func (s *releaseRun) localBranch(ctx context.Context, top string) (string, error
 	return strings.TrimSpace(out), nil
 }
 
+// dryRunBuildReusable reports whether a dry run builds what the real run
+// would: no prepare hooks (they ran with NERV_RELEASE_DRY_RUN=true and may
+// do something else for real) and no step that reads NERV_RELEASE_DRY_RUN.
+func dryRunBuildReusable(plan *releaseplan.Plan) bool {
+	if len(plan.Hooks["prepare"]) > 0 {
+		return false
+	}
+	for _, stage := range plan.Stages {
+		for _, st := range stage.Steps {
+			if strings.Contains(st.Command.Run, "NERV_RELEASE_DRY_RUN") {
+				return false
+			}
+			for _, v := range st.Command.Env {
+				if strings.Contains(v, "NERV_RELEASE_DRY_RUN") {
+					return false
+				}
+			}
+		}
+	}
+	return true
+}
+
 func short(sha string) string {
 	if len(sha) > 12 {
 		return sha[:12]
@@ -877,9 +901,7 @@ func (s *releaseRun) releaseOne(ctx context.Context, it releaseItem) error {
 	}
 	key := artifact.CandidateKey{Project: name, Version: v.Version, Tag: v.Tag, Channel: v.Channel, Branch: s.branch,
 		BaseCommit: v.BaseCommit, ConfigSHA256: s.configDigest}
-	// A dry run's build is reusable only without prepare hooks: they ran
-	// with NERV_RELEASE_DRY_RUN=true and may do something else for real.
-	reusable := len(it.plan.Hooks["prepare"]) == 0
+	reusable := dryRunBuildReusable(it.plan)
 	if !s.dryRun && !s.rebuild && reusable {
 		dir, reason, err := artifact.PromoteCandidate(s.top, key, time.Now(), artifact.CandidateMaxAge, s.force)
 		if err != nil {
