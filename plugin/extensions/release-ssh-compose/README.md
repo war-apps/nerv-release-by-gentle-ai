@@ -21,6 +21,32 @@ release extension's `deploy` skill details. It is a native provider: `preflight`
 - `verify` waits until the container is healthy and checks that its version
   label is the released version.
 
+With `source: infisical` it reads the application folder
+(`infisical_app_path`) first. When that folder sets `DOCKER_DEPLOY_HOST`,
+the server's keys (`DOCKER_SSH_HOST`, `DOCKER_SSH_USER`,
+`DOCKER_SSH_PASS`, `DOCKER_COMPOSE_PATH`, `DOCKER_COMPOSE_SCRIPT`) come
+from `/_servers/<DOCKER_DEPLOY_HOST>/` of the same environment; without
+it, from the environment's root. A value of `PENDIENTE` counts as
+missing, and a missing key is named, never its value. The Infisical
+project id and domain are personal (`scope: user`) settings:
+`nerv-release configure --set ssh-compose.infisical_project_id=<id>`.
+
+With `allow_local: true` (a personal setting, off by default), a server
+whose `DOCKER_SSH_HOST` is this machine (a loopback address, `localhost`,
+the machine's host name, or an address of one of its interfaces) is
+local: its compose script and checks run here with `bash -c`, with a
+minimal environment and no ssh, user, password or pinned host key, so it
+only needs `DOCKER_SSH_HOST`, `DOCKER_COMPOSE_PATH` and
+`DOCKER_COMPOSE_SCRIPT`. On Windows that needs a `bash` on `PATH` (Git
+Bash). It is an opt-in because the deploy data alone must never be able
+to run commands on your machine.
+
+On Windows, `ssh_auth: password` runs through PuTTY's `plink`
+(`plink_path`, `C:\Program Files\PuTTY\plink.exe` by default, 0.77 or
+newer) instead of `sshpass`: the host key passed with `-hostkey` is the
+one pinned in `ssh_known_hosts` (an unpinned host is never contacted) and
+the password goes through a temporary `-pwfile`, removed afterwards.
+
 An environment whose `DOCKER_DEPLOY_ENABLED` is off, or whose
 `DOCKER_IMAGE_VERSION` points at other releases, is skipped; one with no
 `DOCKER_IMAGE_VERSION` is refused. It needs `docker` and `ssh`, plus `sshpass`

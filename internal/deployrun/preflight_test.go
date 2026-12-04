@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -57,6 +59,9 @@ func TestRun_PreflightsEveryTargetBeforeAnyGitWrite(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && slices.Contains(tt.missing, "sshpass") && tt.config["ssh_auth"] != "key" {
+				t.Skip("on Windows ssh_auth password runs through plink, not sshpass (internal/deploy's plink tests)")
+			}
 			e := newEnv(t)
 			e.cfg.Targets[0].Config = tt.config
 			before := e.originRefs()

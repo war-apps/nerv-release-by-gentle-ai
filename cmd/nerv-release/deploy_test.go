@@ -3,8 +3,11 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -108,8 +111,15 @@ func TestRunProvider_DeploySSHComposeAnswersJSON(t *testing.T) {
 		`"infisical_project_id":"p","infisical_app_path":"/a","ssh_known_hosts":"~/.ssh/known_hosts","ssh_port":"22","ssh_connect_timeout":"10s",` +
 		`"update_timeout":"15m","verify_healthy":"true","version_label":"org.opencontainers.image.version","verify_timeout":"120s"}}`)
 	var stdout, stderr bytes.Buffer
+	// On Windows, ssh_auth password runs through plink (checked at
+	// plink_path by the preflight itself), not sshpass.
+	wantRequires := `"data":{"requires":["sshpass","infisical"]}`
+	if runtime.GOOS == "windows" {
+		wantRequires = `"data":{"requires":["infisical"]}`
+		opts.Stdin = strings.NewReader(strings.Replace(readAll(t, opts.Stdin), `"ssh_auth":"password"`, `"ssh_auth":"password","plink_path":"`+jsonPath(os.Args[0])+`"`, 1))
+	}
 	if code := run([]string{"provider", "release-ssh-compose", "preflight"}, &stdout, &stderr, opts); code != 0 ||
-		!strings.Contains(stdout.String(), `"data":{"requires":["sshpass","infisical"]}`) {
+		!strings.Contains(stdout.String(), wantRequires) {
 		t.Errorf("preflight: exit %d, stdout %s", code, stdout.String())
 	}
 	if strings.Contains(usage, "provider release-ssh-compose") || strings.Contains(usage, "release-ssh-compose <") || !strings.Contains(usage, "deploy --artifact") {
@@ -157,4 +167,19 @@ func TestRunProvider_RunsTheNativeReleaseProviders(t *testing.T) {
 	if code, _, stderr := call("release-bash", "plan", "not json"); code != 2 || !strings.Contains(stderr, "not the JSON envelope") {
 		t.Errorf("bad request: exit %d, stderr %s", code, stderr)
 	}
+}
+
+func readAll(t *testing.T, r io.Reader) string {
+	t.Helper()
+	b, err := io.ReadAll(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// jsonPath escapes a file path for a JSON string.
+func jsonPath(p string) string {
+	b, _ := json.Marshal(p)
+	return string(b[1 : len(b)-1])
 }

@@ -61,7 +61,18 @@ func AppKeys() []string {
 	return []string{
 		"DOCKER_CONTAINER_NAME", "DOCKER_CONTAINER_VARIANT", "DOCKER_DEPLOY_ENABLED",
 		"DOCKER_DEPLOY_STRATEGY", "DOCKER_IMAGE", "DOCKER_IMAGE_VERSION",
+		"DOCKER_DEPLOY_HOST",
 	}
+}
+
+// Pending is the placeholder Infisical holds for a key not filled in yet
+// (its CLI refuses empty values); it counts as missing.
+const Pending = "PENDIENTE"
+
+// present reports whether a deploy key's value is set: neither empty nor
+// Pending.
+func present(v string) bool {
+	return v != "" && v != Pending
 }
 
 // EnvVar is the variable holding a deploy key for an environment with

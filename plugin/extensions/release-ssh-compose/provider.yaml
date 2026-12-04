@@ -13,7 +13,9 @@
 #
 # Ported from nerv's plugins/release-ssh-compose/provider.yaml for U3's
 # config layer (its scope: user keys: ssh_auth, ssh_key_file,
-# infisical_domain, ssh_known_hosts, ssh_connect_timeout). The deploy run
+# infisical_project_id, infisical_domain, ssh_known_hosts,
+# ssh_connect_timeout). With source infisical the server keys come from
+# /_servers/<DOCKER_DEPLOY_HOST>/ when the app folder names one. The deploy run
 # itself (preflight/publish/deploy/verify, internal/deployrun) is U4.
 name: ssh-compose
 extension: release
@@ -32,7 +34,7 @@ config:
     default: env
     prompt: Where the deploy data comes from (env or infisical)
   - key: infisical_project_id
-    scope: repo
+    scope: user
     type: string
     prompt: The Infisical project id (source infisical)
   - key: infisical_app_path
@@ -67,6 +69,21 @@ config:
     type: string
     default: 10s
     prompt: The SSH connection timeout (a Go duration)
+  - key: plink_path
+    scope: user
+    type: string
+    default: 'C:\Program Files\PuTTY\plink.exe'
+    prompt: PuTTY's plink.exe, used on Windows for ssh_auth password
+  - key: allow_local
+    scope: user
+    type: bool
+    default: false
+    prompt: Run a server that is this machine locally with bash, without SSH (true or false)
+  - key: upgrade_environments
+    scope: user
+    type: string
+    default: development staging production-blue production-green
+    prompt: The Infisical environments nerv-release upgrade-check walks, space-separated
   - key: update_timeout
     scope: repo
     type: string

@@ -15,7 +15,7 @@ func requestFor(op string, config map[string]string) string {
 	cfg := map[string]string{
 		"environment": "staging", "source": "env", "ssh_auth": "password", "ssh_known_hosts": "~/.ssh/known_hosts",
 		"ssh_port": "22", "ssh_connect_timeout": "10s", "update_timeout": "15m", "verify_healthy": "true",
-		"version_label": "org.opencontainers.image.version", "verify_timeout": "60s",
+		"version_label": "org.opencontainers.image.version", "verify_timeout": "60s", "allow_local": "false",
 	}
 	for k, v := range config {
 		cfg[k] = v
@@ -44,7 +44,7 @@ func runCompose(t *testing.T, op, req string, f *fakeProc, getenv func(string) s
 	t.Helper()
 	var out, errOut bytes.Buffer
 	code := RunComposeOp(context.Background(), op, strings.NewReader(req), &out, ComposeDeps{
-		Proc: f, Getenv: getenv, Home: "/home/u", Output: &errOut,
+		Proc: f, Getenv: getenv, Home: "/home/u", Output: &errOut, GOOS: "linux",
 		Sleep: func(context.Context, time.Duration) error { return nil },
 	})
 	var resp map[string]string
@@ -131,7 +131,7 @@ func TestRunComposeOp_PreflightAnswersTheToolsOrRefuses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var out bytes.Buffer
 			f := &fakeProc{}
-			code := RunComposeOp(context.Background(), "preflight", strings.NewReader(requestFor("preflight", tt.config)), &out, ComposeDeps{Proc: f, Output: &bytes.Buffer{}})
+			code := RunComposeOp(context.Background(), "preflight", strings.NewReader(requestFor("preflight", tt.config)), &out, ComposeDeps{Proc: f, Output: &bytes.Buffer{}, GOOS: "linux"})
 			var resp struct {
 				Status  string
 				Message string

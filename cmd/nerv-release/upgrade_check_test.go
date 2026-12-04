@@ -1,0 +1,128 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
+
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/proc"
+)
+
+// serversProc fakes infisical and one server for upgrade-check.
+type serversProc struct{ cmds []proc.Command }
+
+func (p *serversProc) Run(_ context.Context, c proc.Command) (proc.Result, error) {
+	p.cmds = append(p.cmds, c)
+	at := func(flag string) string { return c.Args[slices.Index(c.Args, flag)+1] }
+	switch {
+	case c.Name == "infisical" && c.Args[0] == "secrets":
+		return proc.Result{Stdout: []byte(`[{"folderName":"api"},{"folderName":"_servers"}]`)}, nil
+	case c.Name == "infisical" && at("--path") == "/api":
+		return proc.Result{Stdout: []byte(`[{"key":"DOCKER_CONTAINER_NAME","value":"api"},{"key":"DOCKER_CONTAINER_VARIANT","value":"beta"},` +
+			`{"key":"DOCKER_IMAGE_VERSION","value":"1.4.0"},{"key":"DOCKER_DEPLOY_HOST","value":"srv_01"}]`)}, nil
+	case c.Name == "infisical" && at("--path") == "/_servers/srv_01":
+		return proc.Result{Stdout: []byte(`[{"key":"DOCKER_SSH_HOST","value":"10.0.0.1"},{"key":"DOCKER_SSH_USER","value":"deploy"},` +
+			`{"key":"DOCKER_COMPOSE_PATH","value":"/srv/apps"},{"key":"DOCKER_COMPOSE_SCRIPT","value":"./manage.sh"}]`)}, nil
+	case c.Name == "ssh":
+		return proc.Result{Stdout: []byte("1.3.0\n")}, nil
+	}
+	return proc.Result{}, errors.New("unexpected command " + c.Name)
+}
+
+func upgradeCheckOptions(t *testing.T, global string) (options, *serversProc) {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("APPDATA", filepath.Join(home, "AppData"))
+	if global != "" {
+		path := aiworkflow.UserConfigPath(home, runtime.GOOS, "release")
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(global), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := &serversProc{}
+	return options{Home: home, DeployProc: p}, p
+}
+
+const keyAuthGlobal = "deploy:\n  providers:\n    ssh-compose:\n      infisical_project_id: p-1\n      ssh_auth: key\n      ssh_key_file: /k\n" +
+	"      upgrade_environments: staging\n"
+
+func TestUpgradeCheck_ReportsFromTheGlobalSettings(t *testing.T) {
+	opts, p := upgradeCheckOptions(t, keyAuthGlobal)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"upgrade-check", "--json"}, &stdout, &stderr, opts)
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %s", code, stderr.String())
+	}
+	var rep struct {
+		Rows []struct{ Environment, Container, Status, Target, Running string }
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &rep); err != nil {
+		t.Fatalf("stdout %q: %v", stdout.String(), err)
+	}
+	if len(rep.Rows) != 1 || rep.Rows[0].Container != "api-beta" || rep.Rows[0].Status != "update" || rep.Rows[0].Target != "1.4.0" || rep.Rows[0].Running != "1.3.0" {
+		t.Errorf("rows %+v", rep.Rows)
+	}
+	for _, c := range p.cmds {
+		if c.Name == "infisical" && slices.Contains(c.Args, "--env") && c.Args[slices.Index(c.Args, "--env")+1] != "staging" {
+			t.Errorf("walked another environment: %q", c.Args)
+		}
+	}
+}
+
+func TestUpgradeCheck_EnvFlagOverridesTheConfiguredEnvironments(t *testing.T) {
+	opts, p := upgradeCheckOptions(t, keyAuthGlobal)
+	var stdout, stderr bytes.Buffer
+	run([]string{"upgrade-check", "--env", "development", "--json"}, &stdout, &stderr, opts)
+	if c := p.cmds[0]; c.Args[slices.Index(c.Args, "--env")+1] != "development" {
+		t.Errorf("first command %q", c.Args)
+	}
+}
+
+func TestUpgradeCheck_NeedsTheProjectID(t *testing.T) {
+	opts, p := upgradeCheckOptions(t, "")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"upgrade-check"}, &stdout, &stderr, opts)
+	if code != 1 || !strings.Contains(stderr.String(), "nerv-release configure --set ssh-compose.infisical_project_id=") || len(p.cmds) != 0 {
+		t.Errorf("exit %d, stderr %q, %d commands", code, stderr.String(), len(p.cmds))
+	}
+}
+
+func TestUpgradeCheck_PlanShowsTheCommandWithoutRunningIt(t *testing.T) {
+	opts, p := upgradeCheckOptions(t, keyAuthGlobal)
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"upgrade-check", "plan", "staging/api"}, &stdout, &stderr, opts)
+	if code != 0 || !strings.Contains(stdout.String(), "ssh deploy@10.0.0.1") ||
+		!strings.Contains(stdout.String(), "./manage.sh' pull --container 'api-beta'") {
+		t.Errorf("exit %d, stdout %s, stderr %s", code, stdout.String(), stderr.String())
+	}
+	for _, c := range p.cmds {
+		if c.Name == "ssh" && strings.HasPrefix(c.Args[len(c.Args)-1], "cd ") {
+			t.Error("plan ran the update")
+		}
+	}
+}
+
+func TestUpgradeCheck_ApplyNeedsYesAndASelector(t *testing.T) {
+	opts, p := upgradeCheckOptions(t, keyAuthGlobal)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"upgrade-check", "apply", "staging/api"}, &stdout, &stderr, opts); code != 1 || !strings.Contains(stderr.String(), "--yes") || len(p.cmds) != 0 {
+		t.Errorf("without --yes: exit %d, stderr %q", code, stderr.String())
+	}
+	stderr.Reset()
+	if code := run([]string{"upgrade-check", "apply", "staging", "--yes"}, &stdout, &stderr, opts); code != 2 || !strings.Contains(stderr.String(), "<environment>/<app>") {
+		t.Errorf("bad selector: exit %d, stderr %q", code, stderr.String())
+	}
+}

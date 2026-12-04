@@ -1,5 +1,5 @@
 ---
-description: Version, build and deploy in one go — the next version, the build with the lint and test stages the project's build provider configures, then /release:deploy with the artifact it just packaged (skipped when no deploy provider is configured); every dry run first, and each real run only after its own explicit yes
+description: Version, build and deploy in one go — the next version, the build with the lint and test stages the project's build provider configures, then /release:deploy with the artifact it just packaged (skipped when no deploy provider is configured), naming every server update its ssh-compose targets run; every dry run first, and each real run only after its own explicit yes
 argument-hint: [--branch <name>] [--project <name>] [--version <semver>] [--target <name> ...] (nothing else is accepted)
 ---
 
@@ -61,6 +61,30 @@ the `--branch`, `--project` and `--version` given, and `<targets>` the
    --dry-run --json <targets>`, the plan, an explicit yes naming project,
    version, tag and targets, then the same command with `--yes`. The yes to
    package in step 1 never counts as a yes to deploy.
+   - **Server updates.** Each target with provider `ssh-compose` updates a
+     container on a server with the `release-ssh-compose` core (the
+     server's compose script: `pull`, then `up`). Before asking the
+     deploy's yes, for each such target that runs (the ones `<targets>`
+     selects, or all) with `source: infisical`, run
+     `nerv-release upgrade-check plan <environment>/<app>` (`environment`
+     from the target's `config.environment`, `app` from its
+     `config.infisical_app_path` without the leading `/`) and show, per
+     target: environment, app, container, server alias and host (or
+     "local"), the version running now, the exact command, and the
+     blue-green warning when there is one. The version it gets is the one
+     being released, when its `DOCKER_IMAGE_VERSION` selects it (the
+     target skips it otherwise). A plan that fails (an unreadable server
+     folder, a missing key): show it, say the target would fail, and ask
+     whether to deploy without that target (`--target` for the others) or
+     stop. With `source: env`, name the environment and say its server
+     data comes from the `NERV_DEPLOY_<ENV>_*` variables.
+   - The deploy's yes names every server update (environment, app, server
+     alias) it covers. When the user wants the release without some
+     servers, deploy with `--target` for the targets they keep; when they
+     keep none and every target is `ssh-compose`, stop as for a no: the
+     artifact stays packaged, and `/release:deploy <project>@<version>`
+     (or `/release:upgrade-check` once it is published) updates the servers
+     later.
    - A refusal, a failure or anything but an explicit yes for one artifact:
      stop there; do not deploy the next ones. Say which artifacts are
      packaged and not deployed, and that `/release:deploy <project>@<version>`
