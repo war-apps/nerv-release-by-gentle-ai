@@ -17,7 +17,7 @@ Branch: feature/local-deploy-config (stacked on feature/server-upgrade-core-and-
 |---|---|---|---|---|
 | T1 | S1, S2, S3 — `deploy.Inventory` + `ConfigSource`, default `source: config`, repo key `app` | inline | done | 404ed9e |
 | T2 | S4 — upgrade-check over the inventory, `upgrade_source`, `--source` | inline | done | e730b74 |
-| T3 | S5 — commands and docs | inline | done | (this commit) |
+| T3 | S5 — commands and docs | inline | done | 01df94c |
 
 Risk: item 2 (credentials: password from an environment variable) and item 3 (the default of `source` changes).
 
@@ -25,3 +25,5 @@ Risk: item 2 (credentials: password from an environment variable) and item 3 (th
 
 - **L1 (2026-12-03, user):** "si sacaramos la dependencia de infisical que necesitariamos? como quedarian las configuraciones de los repos y global?" — then: "ok no lo saques pero deja como default la configuracion local y como opcion infisical".
 - **L2 (design):** the inventory is global because upgrade-check runs outside any repository and needs one list of what is deployed where; a repository target only picks its instance (`environment` + `app`). Assumption: one `ssh_auth` for all servers, as with Infisical today. `upgrade_environments` defaults to empty: Infisical then walks the four default environments, config walks the inventory's.
+- **L3 (evidence):** RED observed for the inventory, source config in upgradecheck and the CLI (`--source`, default), and the docs prose test; the compose source-config test was written before the wiring but its RED run was not captured. The default change broke the deployrun fixtures, which now set `source: env` explicitly (the documented migration). Full suite green (packages re-run alone after a machine sleep inflated the timings).
+- **Next:** independent verifier over S1–S5 (risk items 2 and 3), then report.
