@@ -212,6 +212,9 @@ func upgradeCheckSettings(opts options, source string) (upgradecheck.Settings, e
 		if inv, err = deploy.LoadInventory(wc.UserPath); err != nil {
 			return upgradecheck.Settings{}, err
 		}
+		if len(inv.Environments()) == 0 {
+			return upgradecheck.Settings{}, fmt.Errorf("no deploy.instances in %s: add your servers (deploy.servers) and instances (deploy.instances) there, or pass --source infisical", wc.UserPath)
+		}
 	default:
 		return upgradecheck.Settings{}, fmt.Errorf("ssh-compose.upgrade_source %q must be config or infisical", source)
 	}

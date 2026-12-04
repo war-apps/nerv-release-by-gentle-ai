@@ -42,7 +42,7 @@ Below, `<args>` means the `--source` and `--env` flags given, and
 `<source>` the `--source` flag alone.
 
 1. **Query.** Run `nerv-release upgrade-check --json <args>` (read-only).
-   - Source config and no rows nor skips: the inventory is empty. Show
+   - Exit 1 with "no deploy.instances in <file>": the inventory is empty. Show
      the shape to add to the global `release.yaml` (`deploy.servers` with
      `host`, `user`, `password_env`, `compose_path`, `compose_script`;
      `deploy.instances.<environment>.<app>` with `server`, `container`,

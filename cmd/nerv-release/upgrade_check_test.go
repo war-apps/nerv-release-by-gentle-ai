@@ -148,3 +148,14 @@ func TestUpgradeCheck_DefaultsToTheGlobalInventory(t *testing.T) {
 		t.Errorf("unknown source: exit %d, stderr %q", code, stderr.String())
 	}
 }
+
+// An empty inventory is a refusal naming the global file, not an empty
+// table.
+func TestUpgradeCheck_EmptyInventoryNamesTheGlobalFile(t *testing.T) {
+	opts, _ := upgradeCheckOptions(t, "deploy:\n  providers:\n    ssh-compose:\n      ssh_auth: key\n      ssh_key_file: /k\n")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"upgrade-check"}, &stdout, &stderr, opts)
+	if code != 1 || !strings.Contains(stderr.String(), "no deploy.instances in ") || !strings.Contains(stderr.String(), "release.yaml") {
+		t.Errorf("exit %d, stderr %q", code, stderr.String())
+	}
+}
