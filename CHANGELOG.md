@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-04
+
+### Added
+
+- `nerv-release build` reuses the dry run's build instead of running the
+  pipeline again. A dry run keeps its build under
+  `.nerv/candidates/<project>/<version>/` (never among the artifacts), and
+  the real `build --yes` promotes it to `.nerv/artifacts/` when the origin
+  commit, version, tag, channel, branch and `release.yaml` are the same, it
+  is less than 24h old and it still verifies; otherwise it says why and
+  builds as before. The summary marks it `reused` (`"reused": true` in
+  `--json`).
+- `nerv-release build --rebuild` (and `/release:build --rebuild`) always runs
+  the pipeline. A project with `prepare` hooks, or with a stage command whose
+  `run` or `env` mentions `NERV_RELEASE_DRY_RUN`, always builds again.
+
 ## [2.0.0] - 2026-12-04
 
 ### Breaking changes
