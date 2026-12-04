@@ -204,3 +204,15 @@ func TestReleasePlugin_LocalConfigurationIsTheDefault(t *testing.T) {
 	assertContainsAll(t, "release-ssh-compose/README.md", read(ExtensionsFS(), "release-ssh-compose/README.md"),
 		"`source: config` (the default)", "deploy.servers", "deploy.instances", "password_env", "source: env")
 }
+
+// reuse-dry-run-build: the commands and the release skill say that the
+// real build reuses the dry run's build and how to force a rebuild.
+func TestReleasePlugin_BuildSaysItReusesTheDryRun(t *testing.T) {
+	for _, path := range []string{"commands/build.md", "skills/release/SKILL.md"} {
+		data, err := fs.ReadFile(CoreFS(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertContainsAll(t, path, string(data), "reused", "--rebuild", ".nerv/candidates/")
+	}
+}

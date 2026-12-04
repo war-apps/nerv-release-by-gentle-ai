@@ -16,11 +16,12 @@ refer to (§ numbers).
 **Accepted arguments.** Check `$ARGUMENTS` before running anything: it may
 hold only `--branch <name>`, `--project <name>` and `--version <semver>`,
 each at most once, each followed by a non-empty value that does not start
-with `-`. Anything else (including `--dry-run`, `--yes`, `--force`,
-`--expect`, `--cwd`, `--json`, extra words) is not accepted: tell the user
-which part is not accepted, that `/release:build` takes only `--branch`,
-`--project` and `--version`, and stop without running `nerv-release`. Below,
-`<args>` means exactly those accepted arguments.
+with `-`, and `--rebuild` (no value) at most once. Anything else (including
+`--dry-run`, `--yes`, `--force`, `--expect`, `--cwd`, `--json`, extra words)
+is not accepted: tell the user which part is not accepted, that
+`/release:build` takes only `--branch`, `--project`, `--version` and
+`--rebuild`, and stop without running `nerv-release`. Below, `<args>` means
+exactly those accepted arguments.
 
 1. **Rehearse first, always.** Run:
 
@@ -47,7 +48,8 @@ which part is not accepted, that `/release:build` takes only `--branch`,
    with their steps, condensed from stderr (e.g. `build: compose:build`,
    `test: compose:test`, `package: compose:save ghcr.io/org/api:1.4.0`), and
    its hooks. Say that the pipeline passed in the clone, that the real run
-   builds again and then writes `.nerv/artifacts/<project>/<version>/`, and
+   reuses this build when nothing changed (otherwise it builds again) and
+   then writes `.nerv/artifacts/<project>/<version>/`, and
    that nothing is committed, tagged, pushed or published.
 
 4. **Ask, and wait.** Ask the user explicitly whether to package exactly
@@ -64,7 +66,12 @@ which part is not accepted, that `/release:build` takes only `--branch`,
    with one `--expect <project>=<version>` for each project of the dry-run
    document whose `status` is `dry-run`, exactly as printed. Tell the user
    that if origin moved and the versions differ, the run refuses before any
-   stage. On that refusal, say nothing was packaged and that a new
+   stage. When the dry run's build is reused (the summary says
+   "reused"; a project without `prepare` hooks keeps its dry-run build
+   under `.nerv/candidates/`, and the real run promotes it when origin, the
+   version, tag, channel, branch and `release.yaml` are unchanged and it is
+   less than 24h old), say the pipeline did not run again. A fresh build is
+   `/release:build --rebuild`; never add `--rebuild` yourself. On that refusal, say nothing was packaged and that a new
    `/release:build` will rehearse again; do not rerun on your own. When the
    refusal says `pass --force to replace it`, say that version is already
    packaged; never add `--force` yourself.
