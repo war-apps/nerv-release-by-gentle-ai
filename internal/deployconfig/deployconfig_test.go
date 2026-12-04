@@ -179,3 +179,38 @@ func TestLoad_Publish(t *testing.T) {
 		t.Errorf("publish: maybe: %v, want refused", err)
 	}
 }
+
+// server-upgrade S4: the Infisical project id is global (scope: user), so a
+// repository's target config: may not set it.
+func TestLoad_RefusesTheInfisicalProjectIDInATargetConfig(t *testing.T) {
+	_, err := load(t, "deploy:\n  host: github\n  targets:\n    - name: staging\n      provider: ssh-compose\n      config:\n        environment: staging\n        infisical_project_id: p-1\n")
+	want := "deploy.targets[0].config.infisical_project_id is a personal key (scope: user)"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("Load = %v, want it to contain %q", err, want)
+	}
+}
+
+// server-upgrade S4 (security): the new personal keys cannot come from a
+// repository either: a cloned repository must never turn on local command
+// execution, point plink elsewhere, or choose the environments queried.
+func TestLoad_RefusesTheServerUpgradePersonalKeysInATargetConfig(t *testing.T) {
+	for _, key := range []string{"allow_local: true", "plink_path: C:/evil.exe", "upgrade_environments: production-green"} {
+		_, err := load(t, "deploy:\n  host: github\n  targets:\n    - name: staging\n      provider: ssh-compose\n      config:\n        environment: staging\n        "+key+"\n")
+		name, _, _ := strings.Cut(key, ":")
+		if err == nil || !strings.Contains(err.Error(), "deploy.targets[0].config."+name+" is a personal key") {
+			t.Errorf("%s: Load = %v", name, err)
+		}
+	}
+}
+
+// local-deploy-config S2: servers and instances are the user's own; a
+// repository cannot declare where an instance runs nor which variable
+// holds its password.
+func TestLoad_RefusesServersAndInstancesInTheRepository(t *testing.T) {
+	for _, section := range []string{"servers", "instances"} {
+		_, err := load(t, "deploy:\n  host: github\n  "+section+":\n    x:\n      host: h\n")
+		if err == nil || !strings.Contains(err.Error(), "deploy."+section) {
+			t.Errorf("%s: Load = %v", section, err)
+		}
+	}
+}

@@ -25,7 +25,7 @@ var agentNamePattern = regexp.MustCompile(`(?m)^name: (\S+)$`)
 // plugins/ layout.
 func TestReleasePlugin_HasAgentsCommandsAndSkills(t *testing.T) {
 	agents := []string{"versioner", "builder", "deployer"}
-	commands := []string{"version", "setup", "build", "deploy", "deploy-setup", "ship"}
+	commands := []string{"version", "setup", "build", "deploy", "deploy-setup", "ship", "upgrade-check"}
 	skills := []string{"release", "deploy"}
 
 	for _, agent := range agents {
@@ -150,4 +150,57 @@ func TestReleasePluginAndProviders_NeverRunSemanticRelease(t *testing.T) {
 		}
 		check(root, sub)
 	}
+}
+
+// server-upgrade S6/S4: /release:upgrade-check drives the read-only query,
+// shows each plan and asks before every apply, and holds no server,
+// credential or Infisical data of its own (all of it is the user's
+// global configuration).
+func TestReleasePlugin_UpgradeCheckDrivesTheCLIWithoutData(t *testing.T) {
+	data, err := fs.ReadFile(CoreFS(), "commands/upgrade-check.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	assertContainsAll(t, "commands/upgrade-check.md", text,
+		"nerv-release upgrade-check --json", "nerv-release upgrade-check plan", "nerv-release upgrade-check apply", "--yes",
+		"one at a time", "stop", "nerv-release configure", "DOCKER_SSH_PASS")
+	for _, data := range []string{"10.2.0.", "10.21.0.", "infisical.dim.com.ar", "5d9af001", "srv_0", "dirm-s-a", "update-deploy.ps1"} {
+		if strings.Contains(text, data) {
+			t.Errorf("commands/upgrade-check.md holds %q: server and Infisical data belong in the global configuration", data)
+		}
+	}
+}
+
+// server-upgrade S7: a full /release:ship names every server update of
+// its ssh-compose targets (environment, app, server) with the core's exact
+// command before the deploy's yes, and that yes covers them explicitly.
+func TestReleasePlugin_ShipNamesTheServerUpdatesBeforeItsYes(t *testing.T) {
+	data, err := fs.ReadFile(CoreFS(), "commands/ship.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertContainsAll(t, "commands/ship.md", string(data),
+		"nerv-release upgrade-check plan <environment>/<app>", "`release-ssh-compose`", "server alias",
+		"names every server update")
+}
+
+// local-deploy-config S5: the commands and the provider's README describe
+// the local configuration first and Infisical as the option.
+func TestReleasePlugin_LocalConfigurationIsTheDefault(t *testing.T) {
+	read := func(fsys fs.FS, path string) string {
+		data, err := fs.ReadFile(fsys, path)
+		if err != nil {
+			t.Fatalf("reading %s: %v", path, err)
+		}
+		return string(data)
+	}
+	assertContainsAll(t, "commands/upgrade-check.md", read(CoreFS(), "commands/upgrade-check.md"),
+		"deploy.instances", "deploy.servers", "--source infisical", "password_env")
+	assertContainsAll(t, "commands/deploy-setup.md", read(CoreFS(), "commands/deploy-setup.md"),
+		"`source` (`config`, the default", "`app`", "deploy.instances")
+	assertContainsAll(t, "commands/ship.md", read(CoreFS(), "commands/ship.md"),
+		"--source <source>")
+	assertContainsAll(t, "release-ssh-compose/README.md", read(ExtensionsFS(), "release-ssh-compose/README.md"),
+		"`source: config` (the default)", "deploy.servers", "deploy.instances", "password_env", "source: env")
 }

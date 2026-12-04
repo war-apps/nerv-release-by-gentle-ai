@@ -131,7 +131,7 @@ What has no equivalent (npm and NuGet pushes, `pipeline.sync`,
 file gets a `TODO(nerv-release migrate):` comment where it applies. The
 personal `release-ssh-compose` keys of a `pipeline:` (`ssh_auth`,
 `ssh_key_file`, `ssh_known_hosts`, `ssh_connect_timeout`,
-`infisical_domain`) are dropped from the repository file and never
+`infisical_project_id`, `infisical_domain`, `plink_path`, `allow_local`) are dropped from the repository file and never
 written to the global `release.yaml`, with or without `--user`: a cloned
 repository must not set a key file, a known_hosts file or an Infisical
 domain for every repository of the user. Each one is printed under
@@ -204,6 +204,69 @@ comes from its `config`; when unset, from `deploy.providers.<provider>.<key>`
 in the global `release.yaml`; otherwise from the provider's default. A
 `scope: user` key (credentials, local paths: `release-ssh-compose`'s
 `ssh_auth`, `ssh_key_file`, `ssh_known_hosts`, `ssh_connect_timeout`,
-`infisical_domain`) belongs only in the global file, set with
-`nerv-release configure`. The full contract is the `deploy` skill's
+`infisical_project_id`, `infisical_domain`, `plink_path`, `allow_local`,
+`upgrade_source`, `upgrade_environments`) belongs only in the global
+file, set with `nerv-release configure`, and so do `deploy.servers` and
+`deploy.instances`, the data of `release-ssh-compose`'s default
+`source: config` (a repository target names its instance with
+`environment` and `app`; one that relied on the previous default must
+set `source: env`). The full contract is the `deploy` skill's
 [configuration section](../plugin/release/skills/deploy/SKILL.md#2-configuration).
+
+## Upgrade check
+
+`nerv-release upgrade-check` answers "what should be updated on the
+servers?" without changing anything. It reads only the global
+`release.yaml`. By default (`upgrade_source: config`) the instances are
+`deploy.instances` and their servers `deploy.servers`, the same data
+`release-ssh-compose` deploys with `source: config`:
+
+```yaml
+deploy:
+  servers:
+    srv_01:
+      host: 10.0.0.1
+      user: deploy
+      password_env: NERV_SRV_01_PASS       # the variable holding the SSH password
+      compose_path: /srv/apps
+      compose_script: ./manage.sh
+  instances:
+    staging:
+      api: {server: srv_01, container: api, variant: beta, image: ghcr.io/acme/api, version: beta}
+  providers:
+    ssh-compose:
+      upgrade_source: config               # or infisical
+      upgrade_environments: ""             # empty: every environment of the source
+      infisical_project_id: 5d9af001-...   # source infisical only
+      infisical_domain: https://infisical.example.com
+      ssh_auth: password                   # or key (with ssh_key_file)
+      ssh_known_hosts: ~/.ssh/known_hosts  # every remote host pinned here
+      plink_path: C:\Program Files\PuTTY\plink.exe   # Windows, ssh_auth password
+      allow_local: false                   # true: a server that is this machine runs locally
+```
+
+With `upgrade_source: infisical` (or `--source infisical`), for each
+environment (development, staging, production-blue and production-green
+unless `upgrade_environments` says otherwise) it lists the root folders
+of Infisical (a folder starting with `_` is not an application) and reads
+each application's keys, then its server's from
+`/_servers/<DOCKER_DEPLOY_HOST>/` (an application without
+`DOCKER_DEPLOY_HOST` is skipped, with the reason).
+The target is a semver `DOCKER_IMAGE_VERSION` as it is; a rolling tag
+(`latest`, `alpha`, `beta`, ...) is resolved through the image's version
+label (`docker buildx imagetools inspect`), else through the newest
+matching release of the image's GitHub repository (`gh release list`).
+The running version is the container's version label, read over SSH.
+Each row is `update`, `up-to-date`, `missing` (first deploy), `disabled`
+or `error` (with the reason), production first.
+
+```sh
+nerv-release upgrade-check [--source infisical] [--env staging] [--json]
+nerv-release upgrade-check plan staging/api      # the exact command, no change
+nerv-release upgrade-check apply staging/api --yes
+```
+
+`apply` runs the same core as a deploy target (the server's compose
+script, `pull` then `up`) and verifies the container is healthy and runs
+the target version; it never rolls back. `/release:upgrade-check` shows
+each plan and asks before every `apply`.

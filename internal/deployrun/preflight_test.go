@@ -5,6 +5,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,7 +50,7 @@ func TestRun_PreflightsEveryTargetBeforeAnyGitWrite(t *testing.T) {
 		missing []string
 		want    string
 	}{
-		{"password auth needs sshpass", map[string]string{"environment": "staging"}, []string{"sshpass"}, "sshpass is not on PATH"},
+		{"password auth needs sshpass", map[string]string{"environment": "staging", "source": "env"}, []string{"sshpass"}, "sshpass is not on PATH"},
 		{"source infisical needs the CLI", map[string]string{"environment": "staging", "source": "infisical", "infisical_project_id": "p", "infisical_app_path": "/app"},
 			[]string{"infisical"}, "infisical is not on PATH"},
 		{"key auth needs no sshpass but a key file", map[string]string{"environment": "staging", "ssh_auth": "key"}, []string{"sshpass"}, "config.ssh_key_file is required by ssh_auth key"},
@@ -57,6 +59,9 @@ func TestRun_PreflightsEveryTargetBeforeAnyGitWrite(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && slices.Contains(tt.missing, "sshpass") && tt.config["ssh_auth"] != "key" {
+				t.Skip("on Windows ssh_auth password runs through plink, not sshpass (internal/deploy's plink tests)")
+			}
 			e := newEnv(t)
 			e.cfg.Targets[0].Config = tt.config
 			before := e.originRefs()

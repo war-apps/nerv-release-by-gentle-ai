@@ -8,10 +8,12 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
 	"github.com/war-apps/nerv-kit-by-gentle-ai/runner"
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deploy"
@@ -20,6 +22,7 @@ import (
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/releaseplan"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/releaserun"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/versioning"
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/workflowconfig"
 )
 
 // usage lists every verb R-S2 plans for nerv-release
@@ -39,6 +42,9 @@ Engine commands:
   setup --import [--force] [--dry-run]
                          Import a semantic-release configuration into the
                          release: section (see "nerv-release setup --help")
+  upgrade-check [plan|apply <env>/<app>] [flags]
+                         Report what to update on the servers, or update one
+                         instance (see "nerv-release upgrade-check --help")
   migrate [--cwd <dir>] [--user] [--dry-run]
                          Convert the legacy release and deploy sections nerv
                          moved into release.yaml (see "nerv-release migrate --help")
@@ -156,6 +162,8 @@ func run(args []string, stdout, stderr io.Writer, opts options) int {
 		return runBuild(args[1:], stdout, stderr, opts)
 	case "deploy":
 		return runDeploy(args[1:], stdout, stderr, opts)
+	case "upgrade-check":
+		return runUpgradeCheck(args[1:], stdout, stderr, opts)
 	case "install":
 		return runInstall(args[1:], stdout, stderr, opts)
 	case "upgrade":
@@ -248,6 +256,7 @@ func runDeploySSHCompose(op string, stdout, stderr io.Writer, opts options) int 
 	defer stop()
 	return deploy.RunComposeOp(ctx, op, stdin, stdout, deploy.ComposeDeps{
 		Proc: runner, Getenv: getenv, Home: home, Output: stderr, Sleep: opts.DeploySleep,
+		InventoryPath: aiworkflow.UserConfigPath(home, runtime.GOOS, workflowconfig.Tool),
 	})
 }
 

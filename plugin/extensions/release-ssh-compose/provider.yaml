@@ -13,7 +13,9 @@
 #
 # Ported from nerv's plugins/release-ssh-compose/provider.yaml for U3's
 # config layer (its scope: user keys: ssh_auth, ssh_key_file,
-# infisical_domain, ssh_known_hosts, ssh_connect_timeout). The deploy run
+# infisical_project_id, infisical_domain, ssh_known_hosts,
+# ssh_connect_timeout). With source infisical the server keys come from
+# /_servers/<DOCKER_DEPLOY_HOST>/ when the app folder names one. The deploy run
 # itself (preflight/publish/deploy/verify, internal/deployrun) is U4.
 name: ssh-compose
 extension: release
@@ -25,14 +27,18 @@ config:
   - key: environment
     scope: repo
     type: string
-    prompt: The environment (an Infisical environment slug with source infisical)
+    prompt: The environment (an environment of deploy.instances with source config, an Infisical environment slug with source infisical)
   - key: source
     scope: repo
     type: string
-    default: env
-    prompt: Where the deploy data comes from (env or infisical)
-  - key: infisical_project_id
+    default: config
+    prompt: Where the deploy data comes from (config, your global release.yaml's deploy.servers and deploy.instances; env; or infisical)
+  - key: app
     scope: repo
+    type: string
+    prompt: The application of deploy.instances.<environment> this target updates (source config)
+  - key: infisical_project_id
+    scope: user
     type: string
     prompt: The Infisical project id (source infisical)
   - key: infisical_app_path
@@ -67,6 +73,25 @@ config:
     type: string
     default: 10s
     prompt: The SSH connection timeout (a Go duration)
+  - key: plink_path
+    scope: user
+    type: string
+    default: 'C:\Program Files\PuTTY\plink.exe'
+    prompt: PuTTY's plink.exe, used on Windows for ssh_auth password
+  - key: allow_local
+    scope: user
+    type: bool
+    default: false
+    prompt: Run a server that is this machine locally with bash, without SSH (true or false)
+  - key: upgrade_source
+    scope: user
+    type: string
+    default: config
+    prompt: Where nerv-release upgrade-check reads the instances (config, your deploy.servers and deploy.instances; or infisical)
+  - key: upgrade_environments
+    scope: user
+    type: string
+    prompt: The environments nerv-release upgrade-check walks, space-separated (empty walks every one)
   - key: update_timeout
     scope: repo
     type: string

@@ -66,13 +66,24 @@ func newResult(t Target) Result {
 // Update runs the host's compose script for t's container: pull, then up,
 // bounded by the update timeout.
 func (r Runner) Update(ctx context.Context, t Target) error {
-	c, script := shQuote(t.Container), shQuote(t.ComposeScript)
-	update := fmt.Sprintf("cd %s && %s pull --container %s && %s up --container %s", shQuote(t.ComposePath), script, c, script, c)
+	update := UpdateCommand(t)
 	r.printf("%s: updating %s on %s\n", t.Environment, t.Container, t.Host)
 	if _, err := r.call(ctx, t, r.updateTimeout(), update, r.Output); err != nil {
 		return fmt.Errorf("updating %s: %v", t.Container, err)
 	}
 	return nil
+}
+
+// UpdateCommand is the command Update runs on t's host: the compose
+// script's pull, then up, for t's container.
+func UpdateCommand(t Target) string {
+	c, script := shQuote(t.Container), shQuote(t.ComposeScript)
+	return fmt.Sprintf("cd %s && %s pull --container %s && %s up --container %s", shQuote(t.ComposePath), script, c, script, c)
+}
+
+// LabelCommand is the command that prints t's container's label.
+func LabelCommand(t Target, label string) string {
+	return fmt.Sprintf("docker inspect --format %s %s", shQuote(`{{index .Config.Labels "`+label+`"}}`), shQuote(t.Container))
 }
 
 // Check verifies t after an update: healthy (or at least Up without the
@@ -85,13 +96,12 @@ func (r Runner) Check(ctx context.Context, t Target) Result {
 		r.printf("%s: failed: %s\n", t.Environment, res.Error)
 		return res
 	}
-	c := shQuote(t.Container)
 	health, err := r.waitHealthy(ctx, t)
 	res.Health = health
 	if err != nil {
 		return fail("%v", err)
 	}
-	inspect := fmt.Sprintf("docker inspect --format %s %s", shQuote(`{{index .Config.Labels "`+r.Verify.VersionLabel+`"}}`), c)
+	inspect := LabelCommand(t, r.Verify.VersionLabel)
 	label, err := r.call(ctx, t, r.Verify.Timeout, inspect, nil)
 	if err != nil {
 		return fail("reading the version label of %s: %v", t.Container, err)

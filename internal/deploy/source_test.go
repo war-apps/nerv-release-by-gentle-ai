@@ -68,7 +68,9 @@ func TestInfisicalSource_ReadsTheRootAndTheAppFolder(t *testing.T) {
 	}
 	want := []string{"export", "--silent", "--env", "development", "--path", "/", "--projectId", "p-1", "--format", "json",
 		"--include-imports=false", "--expand=false", "--secret-overriding=false", "--domain", "https://infisical.example"}
-	if len(f.cmds) != 2 || f.cmds[0].Name != "infisical" || !slices.Equal(f.cmds[0].Args, want) || !slices.Equal(f.cmds[0].Env, []string{"HOME=/h"}) {
+	// The app folder is read first (its DOCKER_DEPLOY_HOST picks the host
+	// folder), then the root.
+	if len(f.cmds) != 2 || f.cmds[1].Name != "infisical" || !slices.Equal(f.cmds[1].Args, want) || !slices.Equal(f.cmds[1].Env, []string{"HOME=/h"}) {
 		t.Errorf("commands %+v", f.cmds)
 	}
 }

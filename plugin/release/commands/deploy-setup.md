@@ -99,16 +99,24 @@ Show the whole `deploy:` section as one YAML block:
   `message` goes here).
 
 `scope: user` keys (`ssh_auth`, `ssh_key_file`, `ssh_known_hosts`,
-`ssh_connect_timeout`, `infisical_domain`) never go into the repository:
+`ssh_connect_timeout`, `infisical_project_id`,
+`infisical_domain`, `plink_path`, `allow_local`, `upgrade_source`,
+`upgrade_environments`) never go into the repository, nor do
+`deploy.servers` and `deploy.instances` (the servers and instances of
+`source: config`, in the global `release.yaml` only):
 they belong in the user configuration under `deploy.providers.<provider>.`,
 which `nerv-release configure` edits. List the ones the user still has to set.
 
 ## 4. Ask only what cannot be detected
 
 ONE question at a time, with a recommended default, then STOP and wait.
-Typical questions: the environments and their order, `source` (`env` or
-`infisical`) and its project id and app path, the SSH port, whether to
-create a git host release.
+Typical questions: the environments and their order, `source` (`config`, the default:
+the instance `deploy.instances.<environment>.<app>` of the user's global
+`release.yaml`, named by the target's `environment` and `app`; `env`; or
+`infisical`, with its app path), the SSH port, whether to create a git
+host release. With `source: config`, when the global file has no such
+instance, show the `deploy.servers` and `deploy.instances` entries to add
+there (never in the repository).
 
 Show the final section in full and ask once whether to write it. Write
 only on an explicit yes.

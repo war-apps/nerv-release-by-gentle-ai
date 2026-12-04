@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +17,7 @@ func requestFor(op string, config map[string]string) string {
 	cfg := map[string]string{
 		"environment": "staging", "source": "env", "ssh_auth": "password", "ssh_known_hosts": "~/.ssh/known_hosts",
 		"ssh_port": "22", "ssh_connect_timeout": "10s", "update_timeout": "15m", "verify_healthy": "true",
-		"version_label": "org.opencontainers.image.version", "verify_timeout": "60s",
+		"version_label": "org.opencontainers.image.version", "verify_timeout": "60s", "allow_local": "false",
 	}
 	for k, v := range config {
 		cfg[k] = v
@@ -44,7 +46,7 @@ func runCompose(t *testing.T, op, req string, f *fakeProc, getenv func(string) s
 	t.Helper()
 	var out, errOut bytes.Buffer
 	code := RunComposeOp(context.Background(), op, strings.NewReader(req), &out, ComposeDeps{
-		Proc: f, Getenv: getenv, Home: "/home/u", Output: &errOut,
+		Proc: f, Getenv: getenv, Home: "/home/u", Output: &errOut, GOOS: "linux",
 		Sleep: func(context.Context, time.Duration) error { return nil },
 	})
 	var resp map[string]string
@@ -131,7 +133,7 @@ func TestRunComposeOp_PreflightAnswersTheToolsOrRefuses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			var out bytes.Buffer
 			f := &fakeProc{}
-			code := RunComposeOp(context.Background(), "preflight", strings.NewReader(requestFor("preflight", tt.config)), &out, ComposeDeps{Proc: f, Output: &bytes.Buffer{}})
+			code := RunComposeOp(context.Background(), "preflight", strings.NewReader(requestFor("preflight", tt.config)), &out, ComposeDeps{Proc: f, Output: &bytes.Buffer{}, GOOS: "linux"})
 			var resp struct {
 				Status  string
 				Message string
@@ -147,5 +149,37 @@ func TestRunComposeOp_PreflightAnswersTheToolsOrRefuses(t *testing.T) {
 				t.Errorf("preflight ran %v", f.cmds)
 			}
 		})
+	}
+}
+
+// local-deploy-config S1/S2: source config reads the instance named by
+// environment and app from the user's global release.yaml.
+func TestRunComposeOp_SourceConfigReadsTheInventory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "release.yaml")
+	inv := "deploy:\n  servers:\n    srv_01:\n      host: 10.0.0.1\n      user: deploy\n      password_env: SRV_PASS\n" +
+		"      compose_path: /srv/apps\n      compose_script: ./manage.sh\n  instances:\n    staging:\n      api:\n" +
+		"        server: srv_01\n        container: api\n        variant: beta\n        version: 1.4.0\n"
+	if err := os.WriteFile(path, []byte(inv), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h := &host{statuses: []string{"Up 40 seconds (healthy)"}, label: "1.4.0"}
+	f := &fakeProc{answer: h.answer}
+	var out, errOut bytes.Buffer
+	code := RunComposeOp(context.Background(), "deploy", strings.NewReader(requestFor("deploy", map[string]string{"source": "config", "app": "api"})), &out, ComposeDeps{
+		Proc: f, Getenv: func(k string) string { return map[string]string{"SRV_PASS": "s3cr3t"}[k] }, Home: "/home/u", Output: &errOut, GOOS: "linux",
+		InventoryPath: path, Sleep: func(context.Context, time.Duration) error { return nil },
+	})
+	if code != 0 || len(h.updates) != 1 || !strings.Contains(h.updates[0], "'api-beta'") {
+		t.Fatalf("code %d, out %s, err %s, updates %v", code, out.String(), errOut.String(), h.updates)
+	}
+	if strings.Contains(out.String()+errOut.String(), "s3cr3t") {
+		t.Error("the password was printed")
+	}
+}
+
+func TestRunComposeOp_SourceConfigNeedsTheApp(t *testing.T) {
+	resp, code := runCompose(t, "preflight", requestFor("preflight", map[string]string{"source": "config"}), &fakeProc{}, stagingEnv(nil))
+	if code != 1 || !strings.Contains(resp["message"], "config.app is required by source config (set source: env for the NERV_DEPLOY_* variables)") {
+		t.Errorf("%v code %d", resp, code)
 	}
 }
