@@ -65,10 +65,12 @@ the `--branch`, `--project` and `--version` given, and `<targets>` the
      container on a server with the `release-ssh-compose` core (the
      server's compose script: `pull`, then `up`). Before asking the
      deploy's yes, for each such target that runs (the ones `<targets>`
-     selects, or all) with `source: infisical`, run
-     `nerv-release upgrade-check plan <environment>/<app>` (`environment`
-     from the target's `config.environment`, `app` from its
-     `config.infisical_app_path` without the leading `/`) and show, per
+     selects, or all) with `source` `config` (the default) or
+     `infisical`, run
+     `nerv-release upgrade-check plan <environment>/<app> --source <source>`
+     (`environment` from the target's `config.environment`; `app` from its
+     `config.app` with source config, or its `config.infisical_app_path`
+     without the leading `/` with source infisical) and show, per
      target: environment, app, container, server alias and host (or
      "local"), the version running now, the exact command, and the
      blue-green warning when there is one. The version it gets is the one

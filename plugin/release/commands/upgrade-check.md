@@ -1,17 +1,25 @@
 ---
-description: Check what to update on the servers with nerv-release upgrade-check — the version each container runs against its target from Infisical — then offer the updates, showing each one's exact command and running it only after the user's explicit yes, one at a time
-argument-hint: [--env <name> ...] (nothing else is accepted)
+description: Check what to update on the servers with nerv-release upgrade-check — the version each container runs against its target, from your global release.yaml (or Infisical) — then offer the updates, showing each one's exact command and running it only after the user's explicit yes, one at a time
+argument-hint: [--source config|infisical] [--env <name> ...] (nothing else is accepted)
 ---
 
 # /release:upgrade-check
 
-Report, for every application deployed from the Infisical environments,
-the version its container runs against the version it should run, then
-update the instances the user picks. The query and each update are
-`nerv-release upgrade-check`: this command only drives it and asks. It
-holds no server, credential or Infisical data: every setting is the
-user's own, in the global `release.yaml` under
-`deploy.providers.ssh-compose` (`nerv-release configure`).
+Report, for every deployed instance, the version its container runs
+against the version it should run, then update the instances the user
+picks. The query and each update are `nerv-release upgrade-check`: this
+command only drives it and asks. It holds no server, credential or
+Infisical data: every setting is the user's own, in the global
+`release.yaml`.
+
+- **Source config (the default):** the instances are
+  `deploy.instances.<environment>.<app>` and their servers
+  `deploy.servers.<alias>` of the global `release.yaml`; a server's SSH
+  password is read from the environment variable its `password_env`
+  names, never from the file.
+- **Source infisical** (`--source infisical`, or `upgrade_source:
+  infisical`): the application folders of the Infisical environments,
+  each with its server in `/_servers/<DOCKER_DEPLOY_HOST>/`.
 
 **Hard rules.**
 
@@ -25,19 +33,25 @@ user's own, in the global `release.yaml` under
 4. Never show, log or copy `DOCKER_SSH_PASS` or any other secret, and never
    read the Infisical session files.
 
-**Accepted arguments.** `$ARGUMENTS` may be empty or hold any number of
+**Accepted arguments.** `$ARGUMENTS` may be empty or hold at most one
+`--source config` or `--source infisical` and any number of
 `--env <name>`, each followed by a non-empty value that does not start
 with `-`. Anything else (including `--yes`, `--json`, an instance): say
 which part is not accepted and stop without running `nerv-release`.
-Below, `<envs>` means the `--env` flags given.
+Below, `<args>` means the `--source` and `--env` flags given, and
+`<source>` the `--source` flag alone.
 
-1. **Query.** Run `nerv-release upgrade-check --json <envs>` (read-only).
+1. **Query.** Run `nerv-release upgrade-check --json <args>` (read-only).
+   - Source config and no rows nor skips: the inventory is empty. Show
+     the shape to add to the global `release.yaml` (`deploy.servers` with
+     `host`, `user`, `password_env`, `compose_path`, `compose_script`;
+     `deploy.instances.<environment>.<app>` with `server`, `container`,
+     `variant`, `image`, `version`, `strategy`, `enabled`), and stop.
    - Exit 1 with "the Infisical project id is not set": say the settings
      are personal and how to set them —
      `nerv-release configure --set ssh-compose.infisical_project_id=<id>`
-     (and `infisical_domain`, `upgrade_environments`, `ssh_auth`,
-     `ssh_known_hosts`, `plink_path` on Windows, `allow_local`), or
-     `nerv-release configure` for the wizard — and stop.
+     (and `infisical_domain`), or `nerv-release configure` for the wizard —
+     and stop.
    - Another refusal: show it and stop. An `infisical` error means the
      CLI session expired: say to run `infisical login` and stop.
 
@@ -51,8 +65,10 @@ Below, `<envs>` means the `--env` flags given.
    - `error`: show its reason.
 
    Then list the skipped applications and environments with their reason
-   (an environment that cannot be listed, an application without
-   `DOCKER_DEPLOY_HOST`, a server folder that is missing or incomplete).
+   (an instance with missing data; with Infisical, an environment that
+   cannot be listed, an application without `DOCKER_DEPLOY_HOST`, a server
+   folder that is missing or incomplete). A missing password with source
+   config means its server's `password_env` variable is not set.
 
 3. **Choose.** Ask which instances to update, as a multi-select: each
    `update` row as `<env>/<app>/<variant> → <target>`, each `missing` row as
@@ -67,7 +83,7 @@ Below, `<envs>` means the `--env` flags given.
 
 4. **Update each chosen instance, one at a time, in the report's order.**
    For each one:
-   1. Run `nerv-release upgrade-check plan <env>/<app>` and show its output
+   1. Run `nerv-release upgrade-check plan <env>/<app> <source>` and show its output
       as it is: the current and target versions, the exact command and
       where it runs (`ssh <user>@<host>`, or `local: <host>`). For a
       blue-green instance, show the warning: the container is recreated in
@@ -77,7 +93,7 @@ Below, `<envs>` means the `--env` flags given.
       variant, target and server (and the live-color risk for blue-green).
       Anything but an explicit yes: skip it, say so, and stop — do not ask
       about the remaining ones.
-   3. Run `nerv-release upgrade-check apply <env>/<app> --yes`. It runs the
+   3. Run `nerv-release upgrade-check apply <env>/<app> --yes <source>`. It runs the
       server's compose script (`pull`, then `up`) with the
       `release-ssh-compose` core, then waits until the container is healthy
       and checks that it runs the target version.
