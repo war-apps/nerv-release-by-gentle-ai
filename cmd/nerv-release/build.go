@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -16,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/artifact"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/refusal"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/releaseclone"
@@ -60,7 +63,14 @@ Flags:
                             picks it), its channel is the branch's, and its
                             notes cover the commits since that release
   --dry-run                Run the pipeline and the prepare hooks in the
-                            clone, but write no artifact
+                            clone, but write no artifact; a project without
+                            prepare hooks keeps its build under
+                            .nerv/candidates/ for the real build to reuse
+  --rebuild                Run the pipeline even when a dry run's build can
+                            be reused (by default a real build reuses the
+                            dry run's build of the same origin commit,
+                            version, tag, channel, branch and release.yaml,
+                            made in the last 24h, instead of building again)
   --force                  Replace an existing artifact of the same version
   --yes                    Package without asking for confirmation
   --fetch-timeout <dur>    Bound for each read of origin (default 60s)
@@ -122,7 +132,10 @@ type releaseOutcome struct {
 	LastVersion string `json:"last_version,omitempty"`
 	// Artifact is the artifact directory written (status packaged).
 	Artifact string `json:"artifact,omitempty"`
-	Error    string `json:"error,omitempty"`
+	// Reused is true when the artifact is the dry run's build, promoted
+	// without running the pipeline again.
+	Reused bool   `json:"reused,omitempty"`
+	Error  string `json:"error,omitempty"`
 	// Action is what the user must do after a failure.
 	Action string `json:"action,omitempty"`
 }
@@ -139,6 +152,11 @@ type releaseRun struct {
 	// version is --version (empty: computed); force is --force.
 	version string
 	force   bool
+	// rebuild is --rebuild: never reuse a dry run's build.
+	rebuild bool
+	// configDigest is the sha256 of the repository's release.yaml, part of
+	// a dry run build's key.
+	configDigest string
 
 	top  string
 	ws   releaseWorkspace
@@ -162,6 +180,7 @@ func runBuild(args []string, stdout, stderr io.Writer, opts options) int {
 	fs.StringVar(&s.version, "version", "", "")
 	fs.BoolVar(&s.dryRun, "dry-run", false, "")
 	fs.BoolVar(&s.force, "force", false, "")
+	fs.BoolVar(&s.rebuild, "rebuild", false, "")
 	fs.BoolVar(&s.yes, "yes", false, "")
 	fs.DurationVar(&s.timeout, "fetch-timeout", releaseclone.DefaultFetchTimeout, "")
 	s.expect = expectations{}
@@ -341,6 +360,9 @@ func (s *releaseRun) execute(ctx context.Context) ([]releaseOutcome, error) {
 		return nil, err
 	}
 	s.top = top
+	cfg, _ := os.ReadFile(aiworkflow.ProjectConfigPath(top, "release"))
+	sum := sha256.Sum256(cfg)
+	s.configDigest = hex.EncodeToString(sum[:])
 	// Refuse an invalid configuration or an unknown --project before
 	// reading origin.
 	if _, err := requestShape(top, s.project); err != nil {
@@ -853,6 +875,23 @@ func (s *releaseRun) releaseOne(ctx context.Context, it releaseItem) error {
 		}
 		return err
 	}
+	key := artifact.CandidateKey{Project: name, Version: v.Version, Tag: v.Tag, Channel: v.Channel, Branch: s.branch,
+		BaseCommit: v.BaseCommit, ConfigSHA256: s.configDigest}
+	// A dry run's build is reusable only without prepare hooks: they ran
+	// with NERV_RELEASE_DRY_RUN=true and may do something else for real.
+	reusable := len(it.plan.Hooks["prepare"]) == 0
+	if !s.dryRun && !s.rebuild && reusable {
+		dir, reason, err := artifact.PromoteCandidate(s.top, key, time.Now(), artifact.CandidateMaxAge, s.force)
+		if err != nil {
+			return failed(err, false)
+		}
+		if dir != "" {
+			o.Status, o.Artifact, o.Reused = releasePackaged, dir, true
+			fmt.Fprintf(s.stderr, "nerv-release build: %s %s: reused the dry run's build of origin %s (--rebuild builds again): artifact %s\n", name, v.Version, short(v.BaseCommit), dir)
+			return nil
+		}
+		fmt.Fprintf(s.stderr, "nerv-release build: %s %s: not reusing the dry run's build: %s\n", name, v.Version, reason)
+	}
 	files, err := s.writeReleaseFiles(ctx, it, vars)
 	if err != nil {
 		return failed(err, false)
@@ -863,12 +902,12 @@ func (s *releaseRun) releaseOne(ctx context.Context, it releaseItem) error {
 	if err := s.exec.RunHooks(ctx, it.plan, "prepare", vars); err != nil {
 		return failed(err, true)
 	}
-	if s.dryRun {
-		o.Status = releaseDryRun
-		return nil
-	}
 	outputs, err := it.plan.Outputs()
 	if err != nil {
+		if s.dryRun {
+			o.Status = releaseDryRun
+			return nil
+		}
 		return failed(err, true)
 	}
 	m := artifact.Manifest{
@@ -878,7 +917,18 @@ func (s *releaseRun) releaseOne(ctx context.Context, it releaseItem) error {
 	for _, img := range it.plan.Images {
 		m.Images = append(m.Images, img.Refs...)
 	}
-	dir, err := artifact.Write(s.top, artifact.Input{Manifest: m, Notes: v.Notes, ChangelogSection: v.ChangelogSection, Outputs: outputs, ReleaseFiles: files}, s.force)
+	in := artifact.Input{Manifest: m, Notes: v.Notes, ChangelogSection: v.ChangelogSection, Outputs: outputs, ReleaseFiles: files}
+	if s.dryRun {
+		o.Status = releaseDryRun
+		if reusable {
+			// Best effort: a dry run that cannot keep its build still passed.
+			if _, err := artifact.WriteCandidate(s.top, in, key); err != nil {
+				fmt.Fprintf(s.stderr, "nerv-release build: %s %s: the build is not kept for reuse: %v\n", name, v.Version, err)
+			}
+		}
+		return nil
+	}
+	dir, err := artifact.Write(s.top, in, s.force)
 	if err != nil {
 		return failed(err, true)
 	}
@@ -1094,6 +1144,10 @@ func writeReleaseText(b *bytes.Buffer, dryRun bool, outcomes []releaseOutcome) {
 		case releaseDryRun:
 			b.WriteString("dry run: pipeline and prepare hooks passed; nothing packaged\n")
 		case releasePackaged:
+			if o.Reused {
+				fmt.Fprintf(b, "packaged in %s (the dry run's build, reused)\n", o.Artifact)
+				break
+			}
 			fmt.Fprintf(b, "packaged in %s\n", o.Artifact)
 		case releaseNotStarted:
 			b.WriteString("not started\n")

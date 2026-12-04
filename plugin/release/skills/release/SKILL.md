@@ -180,12 +180,13 @@ It reads origin's tags and channel notes into a throwaway copy (never the reposi
 ## 5. `nerv-release build`
 
 ```
-nerv-release build [--branch <name>] [--project <name>] [--version <semver>] [--dry-run] [--yes] [--expect <project>=<version> ...] [--force] [--json]
+nerv-release build [--branch <name>] [--project <name>] [--version <semver>] [--dry-run] [--yes] [--expect <project>=<version> ...] [--force] [--rebuild] [--json]
 ```
 
 - It builds **what is on origin**: the local branch must equal origin's. The `release:` section is the local `.ai-workflow/release.yaml`, committed or not.
 - `--version <semver>` uses that version instead of computing it. It must be newer than the project's last tag, needs `--project` in a monorepo, and takes its channel from the `branches` entry of the branch.
 - The dry run is real work in the clone (every stage and the `prepare` hooks) and writes no artifact. The real run needs `--yes` (its own `[y/N]` prompt cannot be answered from an agent's shell) and one `--expect <project>=<version>` per project the dry run would package: when origin moved and the versions differ, it refuses before any stage.
+- The real run reuses the dry run's build instead of running the pipeline again: a dry run of a project without `prepare` hooks keeps its build under `.nerv/candidates/<project>/<version>/` (never among the artifacts), and the real run promotes it when the origin commit, version, tag, channel, branch and the repository's `release.yaml` are the same and it is less than 24h old and still verifies; the summary marks it `reused` (`"reused": true` in `--json`) and says why a build was not reused. `--rebuild` always runs the pipeline. A project with `prepare` hooks always builds again: its hooks ran with `NERV_RELEASE_DRY_RUN=true`. A stage that behaves differently in a dry run needs `--rebuild`.
 - An existing artifact of the same version is refused with `pass --force to replace it`. Never add `--force` on your own.
 - stdout is one JSON document `{status, error, projects}`; stderr carries progress and each project's plan. `status`: `dry-run`, `packaged`, `nothing-to-release`, `declined`, `refused`, `failed`, `interrupted`. Each project: `project`, `branch`, `status` (`dry-run`, `packaged`, `no-release`, `failed`, `not-started`), `version`, `channel`, `tag`, `last_version`, `artifact`, `error`, `action`.
 - Exit codes: 0 packaged, nothing to release, or a dry run; 1 refused (invalid section or provider keys, a project without a build provider or with a preset key, local branch not origin's, an unknown project, an existing artifact); 2 a step or the environment failed; 128 + the signal interrupted.

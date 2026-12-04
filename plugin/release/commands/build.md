@@ -64,7 +64,12 @@ which part is not accepted, that `/release:build` takes only `--branch`,
    with one `--expect <project>=<version>` for each project of the dry-run
    document whose `status` is `dry-run`, exactly as printed. Tell the user
    that if origin moved and the versions differ, the run refuses before any
-   stage. On that refusal, say nothing was packaged and that a new
+   stage. When the dry run's build is reused (the summary says
+   "reused"; a project without `prepare` hooks keeps its dry-run build
+   under `.nerv/candidates/`, and the real run promotes it when origin, the
+   version, tag, channel, branch and `release.yaml` are unchanged and it is
+   less than 24h old), say the pipeline did not run again; when the user
+   wants a fresh build, add `--rebuild`. On that refusal, say nothing was packaged and that a new
    `/release:build` will rehearse again; do not rerun on your own. When the
    refusal says `pass --force to replace it`, say that version is already
    packaged; never add `--force` yourself.

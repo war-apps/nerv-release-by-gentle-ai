@@ -157,6 +157,9 @@ Tool commands:
 - `nerv-release build` runs the build pipeline (version, test, package)
   in a throwaway clone of `origin` and leaves the result under
   `.nerv/artifacts/<project>/<version>/`; it never writes to git either.
+  The real build reuses the dry run's build of the same origin commit,
+  version and `release.yaml` instead of running the pipeline again
+  (`--rebuild` forces it).
 - `nerv-release deploy --artifact <dir>` takes a build artifact and
   performs the release commit, tag and push, publishes images, and runs
   every configured deploy target, as the `deploy:` section describes.
