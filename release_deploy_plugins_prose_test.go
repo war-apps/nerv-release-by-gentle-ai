@@ -184,3 +184,23 @@ func TestReleasePlugin_ShipNamesTheServerUpdatesBeforeItsYes(t *testing.T) {
 		"nerv-release upgrade-check plan <environment>/<app>", "`release-ssh-compose`", "server alias",
 		"names every server update")
 }
+
+// local-deploy-config S5: the commands and the provider's README describe
+// the local configuration first and Infisical as the option.
+func TestReleasePlugin_LocalConfigurationIsTheDefault(t *testing.T) {
+	read := func(fsys fs.FS, path string) string {
+		data, err := fs.ReadFile(fsys, path)
+		if err != nil {
+			t.Fatalf("reading %s: %v", path, err)
+		}
+		return string(data)
+	}
+	assertContainsAll(t, "commands/upgrade-check.md", read(CoreFS(), "commands/upgrade-check.md"),
+		"deploy.instances", "deploy.servers", "--source infisical", "password_env")
+	assertContainsAll(t, "commands/deploy-setup.md", read(CoreFS(), "commands/deploy-setup.md"),
+		"`source` (`config`, the default", "`app`", "deploy.instances")
+	assertContainsAll(t, "commands/ship.md", read(CoreFS(), "commands/ship.md"),
+		"--source <source>")
+	assertContainsAll(t, "release-ssh-compose/README.md", read(ExtensionsFS(), "release-ssh-compose/README.md"),
+		"`source: config` (the default)", "deploy.servers", "deploy.instances", "password_env", "source: env")
+}

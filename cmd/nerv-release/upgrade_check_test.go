@@ -56,7 +56,7 @@ func upgradeCheckOptions(t *testing.T, global string) (options, *serversProc) {
 	return options{Home: home, DeployProc: p}, p
 }
 
-const keyAuthGlobal = "deploy:\n  providers:\n    ssh-compose:\n      infisical_project_id: p-1\n      ssh_auth: key\n      ssh_key_file: /k\n" +
+const keyAuthGlobal = "deploy:\n  providers:\n    ssh-compose:\n      upgrade_source: infisical\n      infisical_project_id: p-1\n      ssh_auth: key\n      ssh_key_file: /k\n" +
 	"      upgrade_environments: staging\n"
 
 func TestUpgradeCheck_ReportsFromTheGlobalSettings(t *testing.T) {
@@ -94,7 +94,7 @@ func TestUpgradeCheck_EnvFlagOverridesTheConfiguredEnvironments(t *testing.T) {
 func TestUpgradeCheck_NeedsTheProjectID(t *testing.T) {
 	opts, p := upgradeCheckOptions(t, "")
 	var stdout, stderr bytes.Buffer
-	code := run([]string{"upgrade-check"}, &stdout, &stderr, opts)
+	code := run([]string{"upgrade-check", "--source", "infisical"}, &stdout, &stderr, opts)
 	if code != 1 || !strings.Contains(stderr.String(), "nerv-release configure --set ssh-compose.infisical_project_id=") || len(p.cmds) != 0 {
 		t.Errorf("exit %d, stderr %q, %d commands", code, stderr.String(), len(p.cmds))
 	}
@@ -124,5 +124,38 @@ func TestUpgradeCheck_ApplyNeedsYesAndASelector(t *testing.T) {
 	stderr.Reset()
 	if code := run([]string{"upgrade-check", "apply", "staging", "--yes"}, &stdout, &stderr, opts); code != 2 || !strings.Contains(stderr.String(), "<environment>/<app>") {
 		t.Errorf("bad selector: exit %d, stderr %q", code, stderr.String())
+	}
+}
+
+// local-deploy-config S4: by default the query reads the global
+// inventory, without Infisical.
+func TestUpgradeCheck_DefaultsToTheGlobalInventory(t *testing.T) {
+	global := "deploy:\n  providers:\n    ssh-compose:\n      ssh_auth: key\n      ssh_key_file: /k\n" +
+		"  servers:\n    srv_01:\n      host: 10.0.0.1\n      user: deploy\n      compose_path: /srv/apps\n      compose_script: ./manage.sh\n" +
+		"  instances:\n    staging:\n      api:\n        server: srv_01\n        container: api\n        variant: beta\n        version: 1.4.0\n"
+	opts, p := upgradeCheckOptions(t, global)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"upgrade-check", "--json"}, &stdout, &stderr, opts); code != 0 || !strings.Contains(stdout.String(), `"container": "api-beta"`) {
+		t.Fatalf("exit %d, stdout %s, stderr %s", code, stdout.String(), stderr.String())
+	}
+	for _, c := range p.cmds {
+		if c.Name == "infisical" {
+			t.Errorf("ran infisical: %q", c.Args)
+		}
+	}
+	stderr.Reset()
+	if code := run([]string{"upgrade-check", "--source", "vault"}, &stdout, &stderr, opts); code != 2 {
+		t.Errorf("unknown source: exit %d, stderr %q", code, stderr.String())
+	}
+}
+
+// An empty inventory is a refusal naming the global file, not an empty
+// table.
+func TestUpgradeCheck_EmptyInventoryNamesTheGlobalFile(t *testing.T) {
+	opts, _ := upgradeCheckOptions(t, "deploy:\n  providers:\n    ssh-compose:\n      ssh_auth: key\n      ssh_key_file: /k\n")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"upgrade-check"}, &stdout, &stderr, opts)
+	if code != 1 || !strings.Contains(stderr.String(), "no deploy.instances in ") || !strings.Contains(stderr.String(), "release.yaml") {
+		t.Errorf("exit %d, stderr %q", code, stderr.String())
 	}
 }

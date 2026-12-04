@@ -37,7 +37,7 @@ type Result struct {
 }
 
 // Sources are the places the deploy data can come from.
-var Sources = []string{"env", "infisical"}
+var Sources = []string{"config", "env", "infisical"}
 
 // SSHAuths are the SSH authentication methods.
 var SSHAuths = []string{"password", "key"}

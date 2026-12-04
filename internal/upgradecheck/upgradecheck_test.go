@@ -95,6 +95,7 @@ func app(name, variant, version string, extra ...string) string {
 func settings() Settings {
 	return Settings{
 		ProjectID:    "p-1",
+		Source:       SourceInfisical,
 		Environments: []string{"development", "staging", "production-green"},
 		Conn: deploy.Connection{
 			SSH:    deploy.SSH{Auth: "password", KnownHosts: "/kh", Port: 22, ConnectTimeout: 10 * time.Second, GOOS: "linux"},
@@ -259,5 +260,53 @@ func TestApply_RefusesADisabledInstance(t *testing.T) {
 	}
 	if len(w.updates) != 0 {
 		t.Error("a disabled instance was updated")
+	}
+}
+
+// local-deploy-config S4: with source config the query reads the global
+// inventory (no infisical, no project id) and, with no environments
+// configured, walks every environment it holds.
+func TestCheck_SourceConfigReadsTheInventory(t *testing.T) {
+	inv, err := deploy.ParseInventory([]byte("deploy:\n  servers:\n    srv_01:\n      host: 10.0.0.1\n      user: deploy\n      password_env: SRV_PASS\n" +
+		"      compose_path: /srv/apps\n      compose_script: ./manage.sh\n  instances:\n    staging:\n      api:\n        server: srv_01\n" +
+		"        container: api\n        variant: beta\n        version: 1.4.0\n    qa:\n      web:\n        server: srv_01\n        container: web\n" +
+		"        variant: qa\n        version: 2.0.0\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := newWorld()
+	w.running["api-beta"] = "1.3.0"
+	w.running["web-qa"] = "2.0.0"
+	s := settings()
+	s.ProjectID, s.Environments, s.Source, s.Inventory = "", nil, SourceConfig, inv
+	s.Env = []string{"SRV_PASS=s3cr3t"}
+	rep, err := Check(context.Background(), deps(w), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type key struct{ env, container, status string }
+	var got []key
+	for _, r := range rep.Rows {
+		got = append(got, key{r.Environment, r.Container, r.Status})
+	}
+	if want := []key{{"staging", "api-beta", StatusUpdate}, {"qa", "web-qa", StatusUpToDate}}; !slices.Equal(got, want) {
+		t.Errorf("rows %v, want %v (skipped %v)", got, want, rep.Skipped)
+	}
+	for _, c := range w.cmds {
+		if c.Name == "infisical" {
+			t.Errorf("source config ran infisical: %q", c.Args)
+		}
+	}
+	p, err := MakePlan(context.Background(), deps(w), s, "staging", "api")
+	if err != nil || p.Where != "deploy@10.0.0.1" {
+		t.Errorf("plan %+v, %v", p, err)
+	}
+}
+
+func TestCheck_SourceInfisicalNeedsTheProjectID(t *testing.T) {
+	s := settings()
+	s.ProjectID = ""
+	if _, err := Check(context.Background(), deps(newWorld()), s); err == nil || !strings.Contains(err.Error(), "infisical_project_id") {
+		t.Errorf("err %v", err)
 	}
 }

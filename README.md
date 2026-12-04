@@ -161,8 +161,9 @@ Tool commands:
   performs the release commit, tag and push, publishes images, and runs
   every configured deploy target, as the `deploy:` section describes.
 - `nerv-release upgrade-check` reports, read-only, what to update on the
-  servers: every application of the Infisical environments, its target
-  version and the version its container runs. `plan <env>/<app>` shows
+  servers: every instance of the global `release.yaml`'s
+  `deploy.instances` (or, with `--source infisical`, of the Infisical
+  environments), its target version and the version its container runs. `plan <env>/<app>` shows
   what updating one runs; `apply <env>/<app> --yes` updates it with the
   `release-ssh-compose` core and verifies it. Its settings are all
   personal (the global `release.yaml`); `/release:upgrade-check` drives it.
@@ -242,7 +243,7 @@ only after the user's explicit yes to exactly what the dry run printed.
 | `/release:build` | Builds, tests and packages origin's code into a local artifact; never writes to git. |
 | `/release:deploy` | Releases and deploys the latest local artifact or the one named: release commit, tag, push, targets and git host release. |
 | `/release:ship` | Version, build and deploy in one go, each real run after its own yes; the deploy is skipped without a deploy provider. |
-| `/release:upgrade-check` | Report what to update on the servers (the version each container runs against its target from Infisical), then update the chosen instances one at a time, each after its own yes. |
+| `/release:upgrade-check` | Report what to update on the servers (the version each container runs against its target, from the global `release.yaml` or Infisical), then update the chosen instances one at a time, each after its own yes. |
 | `/release:setup` | Sets up the `release:` section interactively: imports a semantic-release config, detects the projects, asks each build provider, validates with `version next`. |
 | `/release:deploy-setup` | Sets up the `deploy:` section interactively: the git host, the targets with their provider config, and git. |
 

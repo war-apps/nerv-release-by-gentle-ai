@@ -93,7 +93,7 @@ func newEnv(t *testing.T, files ...map[string]string) *world {
 	e.writeArtifact([]string{"reg.example/app:1.0.0-alpha.1"}, "app.tar")
 	e.cfg = &deployconfig.Deploy{
 		Host:    "github",
-		Targets: []deployconfig.Target{{Name: "staging", Provider: "ssh-compose", Config: map[string]string{"environment": "staging"}}},
+		Targets: []deployconfig.Target{{Name: "staging", Provider: "ssh-compose", Config: map[string]string{"environment": "staging", "source": "env"}}},
 		Git:     deployconfig.Git{CommitMessage: deployconfig.DefaultCommitMessage, Remote: "origin"},
 	}
 	return e

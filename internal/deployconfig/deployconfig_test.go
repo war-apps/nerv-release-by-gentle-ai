@@ -202,3 +202,15 @@ func TestLoad_RefusesTheServerUpgradePersonalKeysInATargetConfig(t *testing.T) {
 		}
 	}
 }
+
+// local-deploy-config S2: servers and instances are the user's own; a
+// repository cannot declare where an instance runs nor which variable
+// holds its password.
+func TestLoad_RefusesServersAndInstancesInTheRepository(t *testing.T) {
+	for _, section := range []string{"servers", "instances"} {
+		_, err := load(t, "deploy:\n  host: github\n  "+section+":\n    x:\n      host: h\n")
+		if err == nil || !strings.Contains(err.Error(), "deploy."+section) {
+			t.Errorf("%s: Load = %v", section, err)
+		}
+	}
+}
