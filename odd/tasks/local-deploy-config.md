@@ -15,8 +15,8 @@ Branch: feature/local-deploy-config (stacked on feature/server-upgrade-core-and-
 
 | ID | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 | S1, S2, S3 — `deploy.Inventory` + `ConfigSource`, default `source: config`, repo key `app` | inline | done | (this commit) |
-| T2 | S4 — upgrade-check over the inventory, `upgrade_source`, `--source` | inline | pending | |
+| T1 | S1, S2, S3 — `deploy.Inventory` + `ConfigSource`, default `source: config`, repo key `app` | inline | done | 404ed9e |
+| T2 | S4 — upgrade-check over the inventory, `upgrade_source`, `--source` | inline | done | (this commit) |
 | T3 | S5 — commands and docs | inline | pending | |
 
 Risk: item 2 (credentials: password from an environment variable) and item 3 (the default of `source` changes).

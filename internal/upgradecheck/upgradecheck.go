@@ -30,11 +30,24 @@ const (
 	StatusError    = "error"      // the target or the running version could not be read
 )
 
-// DefaultEnvironments are the environments walked when none is configured.
+// The query's sources: the user's global inventory (deploy.servers and
+// deploy.instances) or Infisical's folders.
+const (
+	SourceConfig    = "config"
+	SourceInfisical = "infisical"
+)
+
+// DefaultEnvironments are the Infisical environments walked when none is
+// configured (source config walks the inventory's).
 var DefaultEnvironments = []string{"development", "staging", "production-blue", "production-green"}
 
 // Settings are the query's configuration: the user's personal settings.
 type Settings struct {
+	// Source is SourceConfig or SourceInfisical.
+	Source string
+	// Inventory is source config's data.
+	Inventory deploy.Inventory
+	// ProjectID and Domain are source infisical's.
 	ProjectID    string
 	Domain       string
 	Environments []string
@@ -95,12 +108,25 @@ type Report struct {
 
 // Check walks every configured environment and reports its instances.
 func Check(ctx context.Context, d Deps, s Settings) (Report, error) {
-	if s.ProjectID == "" {
-		return Report{}, errors.New("the Infisical project id is not set: nerv-release configure --set ssh-compose.infisical_project_id=<id>")
+	envs := s.Environments
+	switch s.Source {
+	case SourceInfisical:
+		if s.ProjectID == "" {
+			return Report{}, errors.New("the Infisical project id is not set: nerv-release configure --set ssh-compose.infisical_project_id=<id>")
+		}
+		if len(envs) == 0 {
+			envs = DefaultEnvironments
+		}
+	case SourceConfig:
+		if len(envs) == 0 {
+			envs = s.Inventory.Environments()
+		}
+	default:
+		return Report{}, fmt.Errorf("unknown source %q (config or infisical)", s.Source)
 	}
 	rep := Report{Rows: []Row{}, Skipped: []Skip{}}
-	for _, env := range s.Environments {
-		apps, err := listApps(ctx, d.Proc, s, env)
+	for _, env := range envs {
+		apps, err := s.apps(ctx, d.Proc, env)
 		if err != nil {
 			rep.Skipped = append(rep.Skipped, Skip{Environment: env, Reason: err.Error()})
 			continue
@@ -132,6 +158,25 @@ func envRank(env string) int {
 		return i
 	}
 	return 4
+}
+
+// apps lists env's applications: its inventory entries (source config) or
+// its Infisical application folders.
+func (s Settings) apps(ctx context.Context, p proc.Runner, env string) ([]string, error) {
+	if s.Source == SourceConfig {
+		return s.Inventory.Apps(env), nil
+	}
+	return listApps(ctx, p, s, env)
+}
+
+// getenv reads a variable of s.Env (a server's password_env).
+func (s Settings) getenv(name string) string {
+	for _, kv := range s.Env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == name {
+			return v
+		}
+	}
+	return ""
 }
 
 // listApps lists the environment's application folders (a root folder
@@ -202,8 +247,13 @@ func inspect(ctx context.Context, d Deps, s Settings, env, app string) (Row, dep
 // readTarget reads one application's deploy data (its server from
 // /_servers/<DOCKER_DEPLOY_HOST>/) and builds its target.
 func readTarget(ctx context.Context, d Deps, s Settings, env, app string) (deploy.Target, error) {
-	src := deploy.InfisicalSource{Proc: d.Proc, ProjectID: s.ProjectID, AppPath: "/" + app, Domain: s.Domain, Env: s.Env, RequireServer: true}
-	data, err := src.Read(ctx, env)
+	var data deploy.Data
+	var err error
+	if s.Source == SourceConfig {
+		data, err = s.Inventory.Data(env, app, s.getenv)
+	} else {
+		data, err = deploy.InfisicalSource{Proc: d.Proc, ProjectID: s.ProjectID, AppPath: "/" + app, Domain: s.Domain, Env: s.Env, RequireServer: true}.Read(ctx, env)
+	}
 	if err != nil {
 		return deploy.Target{}, err
 	}

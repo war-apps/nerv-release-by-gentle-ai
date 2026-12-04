@@ -327,10 +327,7 @@ func ConnectionFromConfig(c map[string]string, home, goos string, env []string, 
 	}
 	// A query names no environment nor app: placeholders pass the checks
 	// that need them.
-	keys["environment"], keys["source"] = "-", "infisical"
-	if keys["infisical_app_path"] == "" {
-		keys["infisical_app_path"] = "/"
-	}
+	keys["environment"], keys["source"] = "-", "env"
 	cfg, err := composeConfig(keys, home)
 	if err != nil {
 		return Connection{}, err
