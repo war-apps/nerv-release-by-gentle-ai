@@ -53,8 +53,9 @@ func (s EnvSource) Read(_ context.Context, environment string) (Data, error) {
 // keys under AppPath, then the host keys from the server folder its
 // DOCKER_DEPLOY_HOST names (/_servers/<alias>/ of the same environment),
 // or from the environment's root when it names none. Values are raw, as
-// update-deploy reads them (no imports, no expansion, no personal
-// overrides); Pending counts as missing.
+// update-deploy reads them (no imports, no personal
+// overrides; secret references are expanded, --expand=true); Pending
+// counts as missing.
 type InfisicalSource struct {
 	Proc      proc.Runner
 	ProjectID string
@@ -116,7 +117,7 @@ func (s InfisicalSource) readInto(ctx context.Context, d Data, environment, path
 
 func (s InfisicalSource) export(ctx context.Context, environment, path string) (map[string]string, error) {
 	args := []string{"export", "--silent", "--env", environment, "--path", path, "--projectId", s.ProjectID, "--format", "json",
-		"--include-imports=false", "--expand=false", "--secret-overriding=false"}
+		"--include-imports=false", "--expand=true", "--secret-overriding=false"}
 	if s.Domain != "" {
 		args = append(args, "--domain", s.Domain)
 	}
