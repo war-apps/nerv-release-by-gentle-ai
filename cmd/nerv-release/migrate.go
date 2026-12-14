@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"runtime"
 	"strings"
 	"time"
@@ -96,10 +97,7 @@ func migrateUsageError(stderr io.Writer, problem string) int {
 }
 
 func migrate(ctx context.Context, cwd string, user, dryRun bool, stdout io.Writer, opts options) error {
-	o := legacymigrate.Options{ExtensionsFS: opts.ExtensionsFS}
-	if o.ExtensionsFS == nil {
-		o.ExtensionsFS = nervrelease.ExtensionsFS()
-	}
+	o := legacymigrate.Options{ExtensionsFS: extensionsFS(opts)}
 	top, err := gitTopLevel(ctx, opts.Runner, cwd)
 	switch {
 	case err == nil:
@@ -121,6 +119,19 @@ func migrate(ctx context.Context, cwd string, user, dryRun bool, stdout io.Write
 	if err != nil {
 		return err
 	}
+	return applyMigration(p, dryRun, stdout)
+}
+
+// extensionsFS is opts' provider manifests, the embedded ones by default.
+func extensionsFS(opts options) fs.FS {
+	if opts.ExtensionsFS != nil {
+		return opts.ExtensionsFS
+	}
+	return nervrelease.ExtensionsFS()
+}
+
+// applyMigration prints the plan p and, unless dryRun, applies it.
+func applyMigration(p *legacymigrate.Plan, dryRun bool, stdout io.Writer) error {
 	if p.Empty() {
 		fmt.Fprintln(stdout, "nerv-release migrate: nothing to migrate")
 		if text := legacymigrate.Render(p); text != "" {
