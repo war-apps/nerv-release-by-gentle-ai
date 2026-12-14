@@ -108,7 +108,7 @@ func TestRunProvider_DeploySSHComposeAnswersJSON(t *testing.T) {
 	opts := testOptions(t.TempDir())
 	// nerv-release deploy sends the config with the manifest's defaults applied.
 	opts.Stdin = strings.NewReader(`{"operation":"preflight","config":{"environment":"staging","ssh_auth":"password","source":"infisical",` +
-		`"infisical_project_id":"p","infisical_app_path":"/a","ssh_known_hosts":"~/.ssh/known_hosts","ssh_port":"22","ssh_connect_timeout":"10s",` +
+		`"infisical_app_path":"/a","ssh_known_hosts":"~/.ssh/known_hosts","ssh_port":"22","ssh_connect_timeout":"10s",` +
 		`"update_timeout":"15m","verify_healthy":"true","version_label":"org.opencontainers.image.version","verify_timeout":"120s"}}`)
 	var stdout, stderr bytes.Buffer
 	// On Windows, ssh_auth password runs through plink (checked at

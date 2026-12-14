@@ -164,6 +164,9 @@ func (d deployCmd) run(ctx context.Context) (deployrun.Report, error) {
 	if err != nil {
 		return deployrun.Report{}, err
 	}
+	if err := workflowconfig.RefuseMovedUserKeys(wc.User, wc.UserPath); err != nil {
+		return deployrun.Report{}, err
+	}
 	dir := d.dir
 	if !filepath.IsAbs(dir) {
 		cwd := d.cwd

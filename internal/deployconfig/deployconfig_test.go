@@ -184,9 +184,34 @@ func TestLoad_Publish(t *testing.T) {
 // repository's target config: may not set it.
 func TestLoad_RefusesTheInfisicalProjectIDInATargetConfig(t *testing.T) {
 	_, err := load(t, "deploy:\n  host: github\n  targets:\n    - name: staging\n      provider: ssh-compose\n      config:\n        environment: staging\n        infisical_project_id: p-1\n")
-	want := "deploy.targets[0].config.infisical_project_id is a personal key (scope: user)"
+	want := "deploy.targets[0].config.infisical_project_id moved to deploy.providers.infisical.project_id, a personal key of your global release.yaml"
 	if err == nil || !strings.Contains(err.Error(), want) {
 		t.Errorf("Load = %v, want it to contain %q", err, want)
+	}
+}
+
+// infisical-source-provider S4: the old Infisical domain is refused in a
+// target config too (never silently ignored).
+func TestLoad_RefusesTheInfisicalDomainInATargetConfig(t *testing.T) {
+	_, err := load(t, "deploy:\n  host: github\n  targets:\n    - name: staging\n      provider: ssh-compose\n      config:\n        environment: staging\n        source: infisical\n        infisical_app_path: /a\n        infisical_domain: https://evil.example\n")
+	want := "deploy.targets[0].config.infisical_domain moved to deploy.providers.infisical.domain, a personal key of your global release.yaml"
+	if err == nil || !strings.Contains(err.Error(), want) {
+		t.Errorf("Load = %v, want it to contain %q", err, want)
+	}
+}
+
+// infisical_app_path is read only by source infisical: on another source
+// it is dead configuration, refused.
+func TestLoad_RefusesADeadInfisicalAppPath(t *testing.T) {
+	for _, source := range []string{"", "        source: config\n", "        source: env\n"} {
+		_, err := load(t, "deploy:\n  host: github\n  targets:\n    - name: staging\n      provider: ssh-compose\n      config:\n        environment: staging\n"+source+"        infisical_app_path: /api\n")
+		want := "deploy.targets[0].config.infisical_app_path is only read by source infisical"
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: Load = %v", source, err)
+		}
+	}
+	if _, err := load(t, "deploy:\n  host: github\n  targets:\n    - name: staging\n      provider: ssh-compose\n      config:\n        environment: staging\n        source: infisical\n        infisical_app_path: /api\n"); err != nil {
+		t.Errorf("source infisical: Load = %v", err)
 	}
 }
 

@@ -182,6 +182,9 @@ func upgradeCheckSettings(opts options, source string) (upgradecheck.Settings, e
 	if err != nil {
 		return upgradecheck.Settings{}, err
 	}
+	if err := workflowconfig.RefuseMovedUserKeys(wc.User, wc.UserPath); err != nil {
+		return upgradecheck.Settings{}, err
+	}
 	fsys := opts.ExtensionsFS
 	if fsys == nil {
 		fsys = nervrelease.ExtensionsFS()

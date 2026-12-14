@@ -183,3 +183,14 @@ func TestUpgradeCheckUsageNamesTheInfisicalProviderKeys(t *testing.T) {
 		t.Errorf("usage:\n%s", upgradeCheckUsage)
 	}
 }
+
+// A user who upgraded without migrating is told the exact command, never
+// "the project id is not set".
+func TestUpgradeCheck_RefusesMovedInfisicalUserKeys(t *testing.T) {
+	opts, p := upgradeCheckOptions(t, "deploy:\n  providers:\n    ssh-compose:\n      upgrade_source: infisical\n      infisical_project_id: p-1\n")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"upgrade-check"}, &stdout, &stderr, opts)
+	if code != 1 || !strings.Contains(stderr.String(), "run nerv-release migrate --user") || len(p.cmds) != 0 {
+		t.Errorf("exit %d, stderr %q, %d commands", code, stderr.String(), len(p.cmds))
+	}
+}
