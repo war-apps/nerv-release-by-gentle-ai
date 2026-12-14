@@ -8,7 +8,11 @@ folder, then `/_servers/<DOCKER_DEPLOY_HOST>/`).
 
 It runs the `infisical` CLI with your `infisical login` session and reads
 with `--include-imports=false --expand=true --secret-overriding=false`: a
-secret holding a `${...}` reference is returned expanded.
+secret holding a `${...}` reference is returned expanded. Expansion
+resolves references with your session's access: a reference written in
+one environment can pull a secret from another environment or folder you
+can read, so keep write access to an environment's folders to the people
+trusted with everything those references can reach.
 
 ## Install
 

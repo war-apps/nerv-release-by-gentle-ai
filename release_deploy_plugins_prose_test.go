@@ -204,3 +204,36 @@ func TestReleasePlugin_LocalConfigurationIsTheDefault(t *testing.T) {
 	assertContainsAll(t, "release-ssh-compose/README.md", read(ExtensionsFS(), "release-ssh-compose/README.md"),
 		"`source: config` (the default)", "deploy.servers", "deploy.instances", "password_env", "source: env")
 }
+
+// infisical-source-provider S1/S2: the setup offers infisical only when
+// its provider is active, the ssh-compose README no longer documents the
+// moved keys, and the provider's README documents --expand=true and how
+// to activate it.
+func TestReleasePlugin_InfisicalIsAnOptionalSourceProvider(t *testing.T) {
+	read := func(fsys fs.FS, path string) string {
+		data, err := fs.ReadFile(fsys, path)
+		if err != nil {
+			t.Fatalf("reading %s: %v", path, err)
+		}
+		return string(data)
+	}
+	assertContainsAll(t, "commands/deploy-setup.md", read(CoreFS(), "commands/deploy-setup.md"),
+		"infisical@nerv-release", "infisical_app_path", "nerv-release init")
+	assertContainsAll(t, "commands/upgrade-check.md", read(CoreFS(), "commands/upgrade-check.md"),
+		"nerv-release configure --set infisical.project_id=<id>", "nerv-release install --with-provider infisical")
+	assertContainsAll(t, "release-infisical/README.md", read(ExtensionsFS(), "release-infisical/README.md"),
+		"--expand=true", "nerv-release install --with-provider infisical", "nerv-release migrate --user")
+	for _, path := range []string{"release-ssh-compose/README.md"} {
+		text := read(ExtensionsFS(), path)
+		for _, old := range []string{"infisical_project_id", "infisical_domain"} {
+			if strings.Contains(text, old) {
+				t.Errorf("%s still documents %s (moved to deploy.providers.infisical)", path, old)
+			}
+		}
+	}
+	for _, path := range []string{"commands/deploy-setup.md", "commands/upgrade-check.md"} {
+		if strings.Contains(read(CoreFS(), path), "ssh-compose.infisical_project_id") {
+			t.Errorf("%s still names ssh-compose.infisical_project_id", path)
+		}
+	}
+}

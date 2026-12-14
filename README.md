@@ -25,7 +25,8 @@ version computation, builds and deploys, independent of
 [nerv](https://github.com/war-apps/nerv-by-gentle-ai). It installs and works
 on a machine with no nerv at all, Windows included.
 
-`nerv-release` carries nerv's own `release` plugin, its 6 providers and the
+`nerv-release` carries nerv's own `release` plugin, its 6 providers (plus
+the optional Infisical source provider) and the
 Go release engine out as a standalone tool, so a repository can compute
 its next version, build, test, package and deploy it without pulling in
 the rest of the NERV workflow.
@@ -40,7 +41,8 @@ the rest of the NERV workflow.
 - Per provider: `gh` with a `gh auth login` session (`release-github`),
   `bash` and `git` (`release-script`), `docker` and `ssh`
   (`release-ssh-compose`), plus `sshpass` for `ssh_auth: password` and
-  the `infisical` CLI for `source: infisical`. A deploy's preflight
+  the `infisical` CLI and the optional `release-infisical` provider for
+  `source: infisical`. A deploy's preflight
   refuses a missing tool before anything is pushed.
 - Go 1.26 only to build from source.
 
@@ -78,11 +80,19 @@ same way as the shell installer.
 marketplace at `~/.nerv-release/marketplace` (core `release` plugin plus
 its 6 provider plugins: `release-bash`, `release-conventional-commits`,
 `release-docker-compose`, `release-github`, `release-script`,
-`release-ssh-compose`) and registers it with Claude Code. Every provider
+`release-ssh-compose`; the optional `release-infisical` only when
+activated) and registers it with Claude Code. Every provider
 that was already enabled as `<name>@nerv` is carried over, every
 provider already enabled as `<name>@nerv-release` is refreshed, and on a
 machine with neither (a fresh install) every provider this build bundles
-is installed. When nerv's own `release@nerv` or one of its providers is
+is installed, the optional ones excepted. The Infisical source provider
+(`release-infisical`: `source: infisical` and `upgrade_source:
+infisical`, read with `infisical export --expand=true`) is asked on a
+terminal (`Activate the Infisical source provider? [y/N]`), set with
+`--with-provider infisical` / `--without-provider infisical`, and
+activated without asking when the global `release.yaml` already uses
+Infisical; old `ssh-compose` Infisical keys there are offered for
+`nerv-release migrate --user`. When nerv's own `release@nerv` or one of its providers is
 enabled, it is disabled only after a successful install, and no other
 nerv plugin is ever touched. On a terminal it then offers the
 `nerv-release configure` wizard (`--no-configure` skips the offer). When
@@ -283,9 +293,9 @@ and `deploy:` sections:
   block (the seed `nerv-release init` and the setup commands use) and
   every provider key a manifest marks `scope: user`: today
   `release-ssh-compose`'s `ssh_auth`, `ssh_key_file`, `ssh_known_hosts`,
-  `ssh_connect_timeout`, `infisical_project_id`,
-  `infisical_domain`, `plink_path` and `allow_local`. Every other key is
-  repository scope.
+  `ssh_connect_timeout`, `plink_path` and `allow_local`, and
+  `release-infisical`'s `project_id` and `domain`
+  (`deploy.providers.infisical.`). Every other key is repository scope.
 
 A minimal repository file:
 
@@ -391,7 +401,7 @@ the same command again.
   it, `<file>.bak-migrate-<timestamp>`), nothing already in today's
   shape is overwritten, and a second run changes nothing. The personal
   `release-ssh-compose` settings of a `pipeline:` (`ssh_auth`,
-  `ssh_key_file`, `ssh_known_hosts`, `infisical_domain`, ...) are never
+  `ssh_key_file`, `ssh_known_hosts`, the Infisical domain, ...) are never
   moved to the global `release.yaml`, even with `--user`: a repository
   must not set them for all your repositories. Each one is dropped and
   printed with the command that sets it, to run if you trust the

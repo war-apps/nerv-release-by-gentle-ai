@@ -19,7 +19,8 @@ Infisical data: every setting is the user's own, in the global
   names, never from the file.
 - **Source infisical** (`--source infisical`, or `upgrade_source:
   infisical`): the application folders of the Infisical environments,
-  each with its server in `/_servers/<DOCKER_DEPLOY_HOST>/`.
+  each with its server in `/_servers/<DOCKER_DEPLOY_HOST>/`, read through
+  the optional Infisical source provider (`release-infisical`).
 
 **Hard rules.**
 
@@ -49,9 +50,14 @@ Below, `<args>` means the `--source` and `--env` flags given, and
      `variant`, `image`, `version`, `strategy`, `enabled`), and stop.
    - Exit 1 with "the Infisical project id is not set": say the settings
      are personal and how to set them —
-     `nerv-release configure --set ssh-compose.infisical_project_id=<id>`
-     (and `infisical_domain`), or `nerv-release configure` for the wizard —
+     `nerv-release configure --set infisical.project_id=<id>`
+     (and `infisical.domain`), or `nerv-release configure` for the wizard —
      and stop.
+   - Exit 1 naming "run nerv-release migrate --user": the global file
+     still holds the old `ssh-compose` Infisical keys; say to run that
+     command, then retry, and stop.
+   - Exit 1 with "needs the infisical source provider": say to run
+     `nerv-release install --with-provider infisical` and stop.
    - Another refusal: show it and stop. An `infisical` error means the
      CLI session expired: say to run `infisical login` and stop.
 

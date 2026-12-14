@@ -130,14 +130,16 @@ What has no equivalent (npm and NuGet pushes, `pipeline.sync`,
 `selection: branches`, ...) is printed under "Check by hand", and the
 file gets a `TODO(nerv-release migrate):` comment where it applies. The
 personal `release-ssh-compose` keys of a `pipeline:` (`ssh_auth`,
-`ssh_key_file`, `ssh_known_hosts`, `ssh_connect_timeout`,
-`infisical_project_id`, `infisical_domain`, `plink_path`, `allow_local`) are dropped from the repository file and never
+`ssh_key_file`, `ssh_known_hosts`, `ssh_connect_timeout`, `plink_path`,
+`allow_local`, and `pipeline.deploy.infisical`'s `project_id` and
+`domain`, now the `release-infisical` provider's) are dropped from the repository file and never
 written to the global `release.yaml`, with or without `--user`: a cloned
 repository must not set a key file, a known_hosts file or an Infisical
 domain for every repository of the user. Each one is printed under
 "Check by hand" with its value and the command that sets it, to run if
 you trust the repository:
-`nerv-release configure --set ssh-compose.<key>=<value>`. `--user`
+`nerv-release configure --set ssh-compose.<key>=<value>` (or
+`infisical.<key>=<value>`). `--user`
 converts only the global file's own `provider: bash` targets.
 
 The result must load with today's loaders, or nothing is written.
@@ -204,8 +206,8 @@ comes from its `config`; when unset, from `deploy.providers.<provider>.<key>`
 in the global `release.yaml`; otherwise from the provider's default. A
 `scope: user` key (credentials, local paths: `release-ssh-compose`'s
 `ssh_auth`, `ssh_key_file`, `ssh_known_hosts`, `ssh_connect_timeout`,
-`infisical_project_id`, `infisical_domain`, `plink_path`, `allow_local`,
-`upgrade_source`, `upgrade_environments`) belongs only in the global
+`plink_path`, `allow_local`, `upgrade_source`, `upgrade_environments`;
+`release-infisical`'s `project_id` and `domain`) belongs only in the global
 file, set with `nerv-release configure`, and so do `deploy.servers` and
 `deploy.instances`, the data of `release-ssh-compose`'s default
 `source: config` (a repository target names its instance with
@@ -237,13 +239,23 @@ deploy:
     ssh-compose:
       upgrade_source: config               # or infisical
       upgrade_environments: ""             # empty: every environment of the source
-      infisical_project_id: 5d9af001-...   # source infisical only
-      infisical_domain: https://infisical.example.com
       ssh_auth: password                   # or key (with ssh_key_file)
       ssh_known_hosts: ~/.ssh/known_hosts  # every remote host pinned here
       plink_path: C:\Program Files\PuTTY\plink.exe   # Windows, ssh_auth password
       allow_local: false                   # true: a server that is this machine runs locally
+    infisical:                             # source infisical only (release-infisical)
+      project_id: 5d9af001-...
+      domain: https://infisical.example.com
 ```
+
+`source: infisical` and `upgrade_source: infisical` read through the
+optional Infisical source provider, `release-infisical`: `nerv-release
+install` asks whether to activate it (or `--with-provider infisical`),
+and it runs the `infisical` CLI with `--expand=true`, so `${...}`
+references come back expanded. The old
+`deploy.providers.ssh-compose.infisical_project_id` and
+`infisical_domain` are refused until `nerv-release migrate --user` moves
+them to `deploy.providers.infisical`.
 
 With `upgrade_source: infisical` (or `--source infisical`), for each
 environment (development, staging, production-blue and production-green
