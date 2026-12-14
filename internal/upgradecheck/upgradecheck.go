@@ -18,7 +18,6 @@ import (
 	"time"
 
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deploy"
-	"github.com/war-apps/nerv-release-by-gentle-ai/internal/infisical"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/proc"
 )
 
@@ -42,15 +41,23 @@ const (
 // configured (source config walks the inventory's).
 var DefaultEnvironments = []string{"development", "staging", "production-blue", "production-green"}
 
+// SourceProvider is a source provider upgrade-check walks: the
+// environment's applications, and one application's deploy data with its
+// server required.
+type SourceProvider interface {
+	ListApps(ctx context.Context, environment string) ([]string, error)
+	ReadApp(ctx context.Context, environment, app string) (deploy.Data, error)
+}
+
 // Settings are the query's configuration: the user's personal settings.
 type Settings struct {
 	// Source is SourceConfig or SourceInfisical.
 	Source string
 	// Inventory is source config's data.
 	Inventory deploy.Inventory
-	// ProjectID and Domain are source infisical's.
-	ProjectID    string
-	Domain       string
+	// Provider is source infisical's: the release-infisical source
+	// provider (deploy.ProviderSource).
+	Provider     SourceProvider
 	Environments []string
 	Conn         deploy.Connection
 	// Env is the environment of the infisical, docker and gh commands.
@@ -112,8 +119,8 @@ func Check(ctx context.Context, d Deps, s Settings) (Report, error) {
 	envs := s.Environments
 	switch s.Source {
 	case SourceInfisical:
-		if s.ProjectID == "" {
-			return Report{}, errors.New("the Infisical project id is not set: nerv-release configure --set ssh-compose.infisical_project_id=<id>")
+		if s.Provider == nil {
+			return Report{}, errors.New("source infisical needs the infisical source provider: nerv-release install --with-provider infisical")
 		}
 		if len(envs) == 0 {
 			envs = DefaultEnvironments
@@ -167,7 +174,7 @@ func (s Settings) apps(ctx context.Context, p proc.Runner, env string) ([]string
 	if s.Source == SourceConfig {
 		return s.Inventory.Apps(env), nil
 	}
-	return listApps(ctx, p, s, env)
+	return s.Provider.ListApps(ctx, env)
 }
 
 // getenv reads a variable of s.Env (a server's password_env).
@@ -178,37 +185,6 @@ func (s Settings) getenv(name string) string {
 		}
 	}
 	return ""
-}
-
-// listApps lists the environment's application folders (a root folder
-// whose name starts with _ is not an application).
-func listApps(ctx context.Context, p proc.Runner, s Settings, env string) ([]string, error) {
-	args := []string{"secrets", "folders", "get", "--silent", "--env", env, "--path", "/", "--projectId", s.ProjectID, "-o", "json"}
-	if s.Domain != "" {
-		args = append(args, "--domain", s.Domain)
-	}
-	res, err := p.Run(ctx, proc.Command{Name: "infisical", Args: args, Env: s.Env})
-	if err != nil {
-		detail := strings.TrimSpace(string(res.Stderr))
-		if detail != "" {
-			detail = ": " + lastLine(detail)
-		}
-		return nil, fmt.Errorf("listing Infisical %s (infisical secrets folders get: %v%s; check `infisical login`)", env, err, detail)
-	}
-	var folders []struct {
-		FolderName string `json:"folderName"`
-	}
-	if err := json.Unmarshal(res.Stdout, &folders); err != nil {
-		return nil, fmt.Errorf("listing Infisical %s: the CLI did not print a JSON list of folders", env)
-	}
-	var apps []string
-	for _, f := range folders {
-		if f.FolderName != "" && !strings.HasPrefix(f.FolderName, "_") {
-			apps = append(apps, f.FolderName)
-		}
-	}
-	slices.Sort(apps)
-	return apps, nil
 }
 
 // inspect builds one application's row: its target, the version running,
@@ -253,7 +229,7 @@ func readTarget(ctx context.Context, d Deps, s Settings, env, app string) (deplo
 	if s.Source == SourceConfig {
 		data, err = s.Inventory.Data(env, app, s.getenv)
 	} else {
-		data, err = infisical.Reader{Proc: d.Proc, ProjectID: s.ProjectID, AppPath: "/" + app, Domain: s.Domain, Env: s.Env, RequireServer: true}.Read(ctx, env)
+		data, err = s.Provider.ReadApp(ctx, env, app)
 	}
 	if err != nil {
 		return deploy.Target{}, err
