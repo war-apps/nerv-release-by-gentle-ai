@@ -183,3 +183,11 @@ func TestSeed_IsTheDefaultsSectionWithoutPersonalKeys(t *testing.T) {
 		t.Error("a seed from a run-time deploy: section; only defaults.deploy seeds")
 	}
 }
+
+func TestSectionOf_SourceIsDeploy(t *testing.T) {
+	for slot, want := range map[string]string{"host": "deploy", "target": "deploy", "source": "deploy", "build": "release", "version": "release"} {
+		if got := workflowconfig.SectionOf(slot); got != want {
+			t.Errorf("SectionOf(%q) = %q, want %q", slot, got, want)
+		}
+	}
+}

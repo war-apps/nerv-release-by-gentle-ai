@@ -189,6 +189,7 @@ var nativeProviders = map[string]func(op string, stdout, stderr io.Writer, opts 
 	releaseplan.Bash:                nativeRelease(releaseplan.Bash),
 	"release-script":                runDeployScript,
 	"release-ssh-compose":           runDeploySSHCompose,
+	"release-infisical":             runSourceInfisical,
 }
 
 // nativeRelease runs one operation of a native release provider: the

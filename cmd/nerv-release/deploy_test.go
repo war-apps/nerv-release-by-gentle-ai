@@ -132,7 +132,7 @@ func TestRunProvider_DeploySSHComposeAnswersJSON(t *testing.T) {
 func TestRunProvider_RefusesAnUnknownProvider(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"provider", "release-github", "createRelease"}, &stdout, &stderr, testOptions(t.TempDir())); code != 2 ||
-		!strings.Contains(stderr.String(), `"release-github" is not a native provider (release-bash, release-conventional-commits, release-docker-compose, release-script, release-ssh-compose)`) {
+		!strings.Contains(stderr.String(), `"release-github" is not a native provider (release-bash, release-conventional-commits, release-docker-compose, release-infisical, release-script, release-ssh-compose)`) {
 		t.Errorf("exit %d, stderr %s", code, stderr.String())
 	}
 	stderr.Reset()

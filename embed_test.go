@@ -30,7 +30,7 @@ func TestCoreFS_IsTheReleasePluginsOwnTree(t *testing.T) {
 	}
 }
 
-// ExtensionsFS folds CoreFS in as a "release" folder, a sibling of the 6
+// ExtensionsFS folds CoreFS in as a "release" folder, a sibling of the 7
 // provider plugins, so the release engine (internal/releaseplan.Providers
 // and friends) keeps seeing one flat tree, as it did before the
 // plugin/release + plugin/extensions split.
@@ -48,8 +48,8 @@ func TestExtensionsFS_HasReleaseAsASiblingOfItsProviders(t *testing.T) {
 	}
 	want := []string{
 		"release", "release-bash", "release-conventional-commits",
-		"release-docker-compose", "release-github", "release-script",
-		"release-ssh-compose",
+		"release-docker-compose", "release-github", "release-infisical",
+		"release-script", "release-ssh-compose",
 	}
 	if len(names) != len(want) {
 		t.Fatalf("ReadDir(.) = %v, want %v", names, want)
@@ -100,11 +100,11 @@ func TestExtensionsFS_HasEveryProviderManifest(t *testing.T) {
 	}
 }
 
-// ProvidersFS is the 6 provider plugins alone, with no "release" folder:
+// ProvidersFS is the provider plugins alone, with no "release" folder:
 // the shape claudeplugin.MaterializeBundle wants for its own extensions
 // argument (nerv-release install must never materialize the release
 // extension a second time as if it were one of its own providers).
-func TestProvidersFS_HasOnlyTheSixProviderPlugins(t *testing.T) {
+func TestProvidersFS_HasOnlyTheProviderPlugins(t *testing.T) {
 	entries, err := fs.ReadDir(ProvidersFS(), ".")
 	if err != nil {
 		t.Fatalf("ReadDir(.): %v", err)
@@ -115,8 +115,8 @@ func TestProvidersFS_HasOnlyTheSixProviderPlugins(t *testing.T) {
 	}
 	want := []string{
 		"release-bash", "release-conventional-commits",
-		"release-docker-compose", "release-github", "release-script",
-		"release-ssh-compose",
+		"release-docker-compose", "release-github", "release-infisical",
+		"release-script", "release-ssh-compose",
 	}
 	if len(names) != len(want) {
 		t.Fatalf("ReadDir(.) = %v, want %v", names, want)

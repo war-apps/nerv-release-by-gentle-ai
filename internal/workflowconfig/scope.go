@@ -25,9 +25,10 @@ const DefaultsKey = "defaults"
 
 // SectionOf is the configuration section of a provider of slot: deploy
 // for the release extension's host and target slots (nerv-release
-// deploy's), release otherwise (version, build).
+// deploy's, and the source slot its targets read), release otherwise
+// (version, build).
 func SectionOf(slot string) string {
-	if slot == "host" || slot == "target" {
+	if slot == "host" || slot == "target" || slot == "source" {
 		return "deploy"
 	}
 	return "release"

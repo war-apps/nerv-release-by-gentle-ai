@@ -42,7 +42,8 @@ func (d Deps) now() time.Time {
 
 // Providers lists, sorted by name, every provider of fsys (typically
 // nervrelease.ExtensionsFS()), skipping the release extension itself
-// (it has no provider.yaml of its own).
+// (it has no provider.yaml of its own) and the optional providers (such
+// as infisical), which are listed only once active.
 func Providers(fsys fs.FS) ([]*provider.Provider, error) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
@@ -59,6 +60,9 @@ func Providers(fsys fs.FS) ([]*provider.Provider, error) {
 		p, _, err := provider.LoadProvider(fsys, e.Name())
 		if err != nil {
 			return nil, err
+		}
+		if p.Optional() {
+			continue
 		}
 		out = append(out, p)
 	}
