@@ -133,6 +133,7 @@ func Compute(o Options) (*Plan, error) {
 		user = &userState{path: o.UserPath, doc: config.Parse(string(data)), original: data, exists: exists}
 		renameScriptTargets(p, user.doc, "deploy", globalFile+": deploy")
 		renameScriptTargets(p, user.doc, workflowconfig.DefaultsKey, globalFile+": defaults.deploy")
+		moveInfisicalUserKeys(p, user.doc)
 	}
 	var repo []Change
 	if o.RepoRoot != "" {

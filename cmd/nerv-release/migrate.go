@@ -52,7 +52,9 @@ run changes nothing.
 
 Flags:
   --user         Also convert the global release.yaml (provider: bash
-                 targets under deploy: and defaults.deploy); outside a
+                 targets under deploy: and defaults.deploy; the old
+                 ssh-compose infisical_project_id and infisical_domain
+                 moved to deploy.providers.infisical); outside a
                  repository, only it
   --dry-run      Print what would change; write nothing
   --cwd <dir>    A directory inside the repository (default ".")
