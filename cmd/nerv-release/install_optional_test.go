@@ -177,3 +177,17 @@ func TestInstallOldInfisicalKeysDeclinedOrNonTerminal(t *testing.T) {
 		})
 	}
 }
+
+// configure lists and asks the infisical provider only once install
+// activated it.
+func TestConfigureSeesTheActiveInfisicalProvider(t *testing.T) {
+	opts := fakeInstallOptions(t, false, "")
+	installRun(t, opts, 0, "--no-configure")
+	if got := configureDeps(opts.Home).ActiveProviders(); len(got) != 0 {
+		t.Errorf("inactive: ActiveProviders = %v", got)
+	}
+	installRun(t, opts, 0, "--no-configure", "--with-provider", "infisical")
+	if got := configureDeps(opts.Home).ActiveProviders(); len(got) != 1 || got[0] != infisicalPlugin {
+		t.Errorf("active: ActiveProviders = %v", got)
+	}
+}
