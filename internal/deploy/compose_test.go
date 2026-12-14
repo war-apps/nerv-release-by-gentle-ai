@@ -125,7 +125,7 @@ func TestRunComposeOp_PreflightAnswersTheToolsOrRefuses(t *testing.T) {
 		message  string
 	}{
 		{"password auth needs sshpass", nil, 0, []string{"sshpass"}, ""},
-		{"source infisical needs the CLI", map[string]string{"ssh_auth": "key", "ssh_key_file": "~/.ssh/id", "source": "infisical", "infisical_project_id": "p", "infisical_app_path": "/app"}, 0, []string{"infisical"}, ""},
+		{"source infisical needs the CLI", map[string]string{"ssh_auth": "key", "ssh_key_file": "~/.ssh/id", "source": "infisical", "infisical_app_path": "/app"}, 0, []string{"infisical"}, ""},
 		{"key auth needs a key file", map[string]string{"ssh_auth": "key"}, 1, nil, "config.ssh_key_file is required by ssh_auth key"},
 		{"the environment is required", map[string]string{"environment": ""}, 1, nil, "config.environment is required"},
 	}

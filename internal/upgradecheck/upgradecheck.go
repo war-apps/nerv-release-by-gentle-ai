@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deploy"
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/infisical"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/proc"
 )
 
@@ -252,7 +253,7 @@ func readTarget(ctx context.Context, d Deps, s Settings, env, app string) (deplo
 	if s.Source == SourceConfig {
 		data, err = s.Inventory.Data(env, app, s.getenv)
 	} else {
-		data, err = deploy.InfisicalSource{Proc: d.Proc, ProjectID: s.ProjectID, AppPath: "/" + app, Domain: s.Domain, Env: s.Env, RequireServer: true}.Read(ctx, env)
+		data, err = infisical.Reader{Proc: d.Proc, ProjectID: s.ProjectID, AppPath: "/" + app, Domain: s.Domain, Env: s.Env, RequireServer: true}.Read(ctx, env)
 	}
 	if err != nil {
 		return deploy.Target{}, err

@@ -1,6 +1,7 @@
 // Package deploy is the release-ssh-compose provider of nerv-release deploy: an
 // /update-deploy for one environment. It reads the environment's deploy data
-// (environment variables or Infisical, update-deploy's layout), decides
+// (environment variables, the global inventory, or a source provider such
+// as release-infisical), decides
 // whether the release deploys it, updates its container over SSH with the
 // host's compose script and verifies that the container is healthy and runs
 // the released version.
@@ -8,14 +9,11 @@ package deploy
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/war-apps/nerv-release-by-gentle-ai/internal/proc"
 )
 
 // ErrIncompleteData is wrapped when an environment's deploy data lacks a
@@ -48,101 +46,8 @@ func (s EnvSource) Read(_ context.Context, environment string) (Data, error) {
 	return d, nil
 }
 
-// InfisicalSource reads update-deploy's single-folder layout with the
-// infisical CLI and the user's `infisical login` session: the application's
-// keys under AppPath, then the host keys from the server folder its
-// DOCKER_DEPLOY_HOST names (/_servers/<alias>/ of the same environment),
-// or from the environment's root when it names none. Values are raw, as
-// update-deploy reads them (no imports, no personal
-// overrides; secret references are expanded, --expand=true); Pending
-// counts as missing.
-type InfisicalSource struct {
-	Proc      proc.Runner
-	ProjectID string
-	AppPath   string
-	// Domain is passed as --domain when set (otherwise the CLI session's).
-	Domain string
-	// Env is the CLI's environment (it needs HOME for the session).
-	Env []string
-	// RequireServer refuses an application without DOCKER_DEPLOY_HOST
-	// instead of reading the environment's root (the query's rule).
-	RequireServer bool
-}
-
-// ServersFolder is the Infisical folder holding one folder per server.
-const ServersFolder = "/_servers"
-
 // aliasRe is a server alias that is a single safe folder name.
 var aliasRe = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9._-]*$`)
-
-// Read reads the application folder of the environment, then its server
-// folder (or the root).
-func (s InfisicalSource) Read(ctx context.Context, environment string) (Data, error) {
-	d := Data{}
-	if err := s.readInto(ctx, d, environment, s.AppPath, AppKeys()); err != nil {
-		return nil, err
-	}
-	hostPath := "/"
-	if d["DOCKER_DEPLOY_HOST"] == "" && s.RequireServer {
-		return nil, fmt.Errorf("%s:%s: no DOCKER_DEPLOY_HOST", environment, s.AppPath)
-	}
-	if alias := d["DOCKER_DEPLOY_HOST"]; alias != "" {
-		if !aliasRe.MatchString(alias) || alias == "." || alias == ".." {
-			return nil, fmt.Errorf("%s:%s: DOCKER_DEPLOY_HOST %q is not a server folder name", environment, s.AppPath, alias)
-		}
-		hostPath = ServersFolder + "/" + alias
-	}
-	if err := s.readInto(ctx, d, environment, hostPath, HostKeys()); err != nil {
-		if hostPath != "/" {
-			return nil, fmt.Errorf("server '%s' has no readable %s/ (%w)", d["DOCKER_DEPLOY_HOST"], hostPath, err)
-		}
-		return nil, err
-	}
-	return d, nil
-}
-
-// readInto copies keys that are present in the folder at path into d.
-func (s InfisicalSource) readInto(ctx context.Context, d Data, environment, path string, keys []string) error {
-	values, err := s.export(ctx, environment, path)
-	if err != nil {
-		return err
-	}
-	for _, key := range keys {
-		if v := values[key]; present(v) {
-			d[key] = v
-		}
-	}
-	return nil
-}
-
-func (s InfisicalSource) export(ctx context.Context, environment, path string) (map[string]string, error) {
-	args := []string{"export", "--silent", "--env", environment, "--path", path, "--projectId", s.ProjectID, "--format", "json",
-		"--include-imports=false", "--expand=true", "--secret-overriding=false"}
-	if s.Domain != "" {
-		args = append(args, "--domain", s.Domain)
-	}
-	res, err := s.Proc.Run(ctx, proc.Command{Name: "infisical", Args: args, Env: s.Env})
-	if err != nil {
-		// Never the output: it holds the secrets.
-		detail := strings.TrimSpace(string(res.Stderr))
-		if detail != "" {
-			detail = ": " + lastLine(detail)
-		}
-		return nil, fmt.Errorf("reading Infisical %s:%s (infisical export: %v%s; check `infisical login`)", environment, path, err, detail)
-	}
-	var secrets []struct {
-		Key   string `json:"key"`
-		Value string `json:"value"`
-	}
-	if err := json.Unmarshal(res.Stdout, &secrets); err != nil {
-		return nil, fmt.Errorf("reading Infisical %s:%s: the CLI did not print a JSON list of secrets", environment, path)
-	}
-	values := map[string]string{}
-	for _, sc := range secrets {
-		values[sc.Key] = sc.Value
-	}
-	return values, nil
-}
 
 func lastLine(s string) string {
 	lines := strings.Split(s, "\n")

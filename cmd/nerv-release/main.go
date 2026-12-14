@@ -111,6 +111,10 @@ type options struct {
 	// Getenv reads an environment variable (release-ssh-compose's
 	// NERV_DEPLOY_* variables); nil means a function always returning "".
 	Getenv func(string) string
+	// SelfExe is the nerv-release executable a native provider re-invokes
+	// for a source provider (release-ssh-compose's source infisical);
+	// empty means os.Executable.
+	SelfExe string
 	// DeploySleep is release-ssh-compose's poll sleep (verify's health
 	// wait); nil means time.Sleep.
 	DeploySleep func(context.Context, time.Duration) error
@@ -256,9 +260,21 @@ func runDeploySSHCompose(op string, stdout, stderr io.Writer, opts options) int 
 	ctx, stop, _ := signalCtx(context.Background())
 	defer stop()
 	return deploy.RunComposeOp(ctx, op, stdin, stdout, deploy.ComposeDeps{
-		Proc: runner, Getenv: getenv, Home: home, Output: stderr, Sleep: opts.DeploySleep,
+		Proc: runner, Exe: selfExe(opts), Getenv: getenv, Home: home, Output: stderr, Sleep: opts.DeploySleep,
 		InventoryPath: aiworkflow.UserConfigPath(home, runtime.GOOS, workflowconfig.Tool),
 	})
+}
+
+// selfExe is the running nerv-release, or options.SelfExe when set.
+func selfExe(opts options) string {
+	if opts.SelfExe != "" {
+		return opts.SelfExe
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "nerv-release"
+	}
+	return exe
 }
 
 // runProvider is the hidden `nerv-release provider <extension>-<name>

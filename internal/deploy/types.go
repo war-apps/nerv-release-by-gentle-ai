@@ -83,15 +83,6 @@ func EnvVar(environment, key string) string {
 	return EnvPrefix + "_" + strings.ToUpper(strings.ReplaceAll(environment, "-", "_")) + "_" + key
 }
 
-// Infisical locates the deploy data in Infisical (read through the user's
-// `infisical login` CLI session).
-type Infisical struct {
-	ProjectID string
-	AppPath   string
-	// Domain is the Infisical URL; empty uses the CLI session's.
-	Domain string
-}
-
 // SSHConfig configures the connection to the Docker hosts.
 type SSHConfig struct {
 	// Auth is password (DOCKER_SSH_PASS through sshpass) or key (KeyFile).
