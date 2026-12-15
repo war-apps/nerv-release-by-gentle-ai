@@ -14,12 +14,12 @@ Objective: release.yaml resolves from global, repository and local layers key by
 
 | Task | Specs | Route | Status | Commit |
 |---|---|---|---|---|
-| T1 kit v0.2.0, rules, layered paths, merged Config | S1, S2, S4 | inline | pending | |
-| T2 `config show` | S3 | inline | pending | |
-| T3 run-time readers through the layers | S1, S2 | inline | pending | |
-| T4 `configure --scope`, `--cwd`, wizard | S4 | inline | pending | |
-| T5 prose and docs | S5 | inline | pending | |
-| T6 gate, manual check, record | S1-S5 | inline | pending | |
+| T1 kit v0.2.0, rules, layered paths, merged Config | S1, S2, S4 | inline | done | 4262423 |
+| T2 `config show` | S3 | inline | done | 053f540 |
+| T3 run-time readers through the layers | S1, S2 | inline | done | c9f7827 |
+| T4 `configure --scope`, `--cwd`, wizard | S4 | inline | done | 3e11bc2 |
+| T5 prose and docs | S5 | inline | done | d5064d3 |
+| T6 gate, manual check, record | S1-S5 | inline | done | this commit |
 
 Route evidence: no Writer trigger (tasks depend on each other; one session), so inline.
 
@@ -27,3 +27,8 @@ Route evidence: no Writer trigger (tasks depend on each other; one session), so 
 
 - L1 (2026-12-15): "continua" — after nerv-task step 3 (PR #25), continue with step 4, nerv-release.
 - L2 (2026-12-15): mapped by a read-only explorer: no layering today; loaders read the repository file only; personal provider keys from global only and refused in the repository; inventory global-only; manifests already declare scope: user|repo.
+- L3 (2026-12-15): T1-T5 done inline (commits 4262423, 053f540, c9f7827, 3e11bc2, d5064d3). Rulings: releaseconfig parses the repository file alone first (tolerant per-block parse, line numbers and anchor errors kept), then merges the layers, falling back to the repository section with a warning when the repository file is not strict YAML; deployconfig takes the kit's strict parse; deploy resolves the layers once (moved keys refused first, naming migrate); target providers run in the deploy workspace, so deployrun passes NERV_RELEASE_REPO_ROOT and the compose op reads the inventory layers from it; the build reuse digest covers every layer; configure --set accepts scope: repo keys for global and repo, personal keys for global and local only; the wizard edits the target file's own values.
+- L4 (2026-12-15): finding, pre-existing and not fixed: defaultOptions sets no Getenv, so the compose op reads no environment variable in production (password_env, NERV_DEPLOY_*).
+- L4b (2026-12-15): security finding fixed in 9465b0b: outside git LoadForRoot read a local release.local.yaml nothing could vouch for (an unpacked archive could ship one); it now never reads the local layer outside git (TestLoadForRoot_OutsideGitIgnoresTheLocalFile RED to GREEN).
+- L5 (2026-12-15): T6 gate on 9465b0b: gofmt clean, go vet clean, go test ./... green (log D:\projectsSync\.assets\temp\nerv-release-by-gentle-ai\2026-12-15\t6-gate.log). Manual check with the built binary in an isolated home (D:\projectsSync\.assets\temp\nerv-release-by-gentle-ai\2026-12-15\scopes): config show merges global tag_format with the repository projects and warns about a repository ssh_key_file; configure --scope local writes release.local.yaml and adds .ai-workflow/*.local.yaml* to .gitignore; --scope repo with a personal key exits 2; version next tags rel-1.0.0 from the global base. The real global release.yaml was not touched (sha256 0b0a95fa91a8..., last written 08:52 before the session's tests).
+- L6 (2026-12-15): next: one final whole-branch review on opus (merge base origin/develop), then push and PR only on the user's yes.
