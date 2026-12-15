@@ -174,7 +174,13 @@ func Write(repoRoot string, in Input, force bool) (string, error) {
 	if _, err := os.Lstat(dir); err == nil && !force {
 		return "", fmt.Errorf("%w: %s (pass --force to replace it)", ErrExists, dir)
 	}
+	return assemble(dir, in, force)
+}
 
+// assemble writes in's artifact to dir, through a temporary sibling
+// directory renamed into place (swapIn).
+func assemble(dir string, in Input, force bool) (string, error) {
+	m := in.Manifest
 	tmp, err := os.MkdirTemp(filepath.Dir(dir), ".tmp-"+m.Version+"-")
 	if err != nil {
 		return "", err

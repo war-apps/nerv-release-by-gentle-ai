@@ -237,3 +237,15 @@ func TestReleasePlugin_InfisicalIsAnOptionalSourceProvider(t *testing.T) {
 		}
 	}
 }
+
+// reuse-dry-run-build: the commands and the release skill say that the
+// real build reuses the dry run's build and how to force a rebuild.
+func TestReleasePlugin_BuildSaysItReusesTheDryRun(t *testing.T) {
+	for _, path := range []string{"commands/build.md", "skills/release/SKILL.md"} {
+		data, err := fs.ReadFile(CoreFS(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertContainsAll(t, path, string(data), "reused", "--rebuild", ".nerv/candidates/")
+	}
+}

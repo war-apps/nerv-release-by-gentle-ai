@@ -5,6 +5,69 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-04
+
+### Added
+
+- `nerv-release build` reuses the dry run's build instead of running the
+  pipeline again. A dry run keeps its build under
+  `.nerv/candidates/<project>/<version>/` (never among the artifacts), and
+  the real `build --yes` promotes it to `.nerv/artifacts/` when the origin
+  commit, version, tag, channel, branch and `release.yaml` are the same, it
+  is less than 24h old and it still verifies; otherwise it says why and
+  builds as before. The summary marks it `reused` (`"reused": true` in
+  `--json`).
+- `nerv-release build --rebuild` (and `/release:build --rebuild`) always runs
+  the pipeline. A project with `prepare` hooks, or with a stage command whose
+  `run` or `env` mentions `NERV_RELEASE_DRY_RUN`, always builds again.
+
+## [2.0.0] - 2026-12-04
+
+### Breaking changes
+
+- `release-ssh-compose`'s `source` now defaults to `config`: the target's
+  instance (`environment` and the new `app` key) is read from
+  `deploy.instances` and its server from `deploy.servers` of your global
+  `release.yaml`. A target that relied on the previous default must set
+  `source: env`; `source: infisical` is unchanged.
+- `ssh-compose.infisical_project_id` is now a personal key: a repository
+  `release.yaml` that sets it is refused. Move it with
+  `nerv-release configure --set ssh-compose.infisical_project_id=<id>`.
+
+### Added
+
+- `nerv-release upgrade-check` reports, read-only, the version each
+  instance's container runs against its target (a semver
+  `DOCKER_IMAGE_VERSION`, or a rolling tag resolved through the image's
+  version label or the GitHub releases). `plan <env>/<app>` shows the exact
+  update command and `apply <env>/<app> --yes` runs it with the
+  `release-ssh-compose` core and verifies it. It reads the global
+  inventory by default, or Infisical with `--source infisical`
+  (`upgrade_source`, `upgrade_environments`).
+- `/release:upgrade-check` drives it: the report, a choice of instances,
+  then each instance's plan and an explicit yes before it is updated, one
+  at a time, stopping at the first failure.
+- `/release:ship` names every server update of its ssh-compose targets
+  (environment, app, server, exact command) before the deploy's yes.
+- Source `config`: servers and instances live in the global
+  `release.yaml`; a server's SSH password is read from the environment
+  variable its `password_env` names, never from the file.
+- With `source: infisical`, an application folder's `DOCKER_DEPLOY_HOST`
+  points at its server's keys in `/_servers/<alias>/`; `PENDIENTE` counts
+  as missing.
+- On Windows, `ssh_auth: password` runs through PuTTY's plink
+  (`plink_path`), with the host key pinned from `ssh_known_hosts`.
+- With the personal opt-in `allow_local`, a server that is this machine
+  runs its commands locally with `bash`, with a minimal environment.
+- `nerv-release install` asks whether to change the configuration when the
+  installed plugin is already this version.
+
+### Security
+
+- A repository can set none of the new personal keys (`plink_path`,
+  `allow_local`, `upgrade_source`, `upgrade_environments`) nor
+  `deploy.servers` or `deploy.instances`; a `password` key is refused.
+
 ## [1.1.0] - 2026-11-25
 
 ### Added
