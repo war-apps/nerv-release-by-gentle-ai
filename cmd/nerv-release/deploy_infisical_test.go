@@ -58,3 +58,23 @@ func TestDeployWithInfisicalProjectIDPassesTheCheck(t *testing.T) {
 		t.Errorf("stderr %s", stderr)
 	}
 }
+
+// Configuration scopes S1: the project id may come from the repository's
+// local release.local.yaml instead of the global file.
+func TestDeployReadsTheProjectIDFromTheLocalFile(t *testing.T) {
+	repo := setupRepo(t, map[string]string{
+		".ai-workflow/release.yaml":       infisicalTargetRelease,
+		".ai-workflow/release.local.yaml": "deploy:\n  providers:\n    infisical:\n      project_id: p-local\n",
+	})
+	home := t.TempDir()
+	t.Setenv("AppData", filepath.Join(home, "AppData", "Roaming"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	opts := testOptions(home)
+	opts.Runner = runner.ExecRunner{}
+	opts.ExtensionsFS = nervrelease.ExtensionsFS()
+	var stdout, stderr bytes.Buffer
+	run([]string{"deploy", "--cwd", repo, "--artifact", filepath.Join(repo, "missing"), "--dry-run"}, &stdout, &stderr, opts)
+	if strings.Contains(stderr.String(), "needs deploy.providers.infisical.project_id") {
+		t.Errorf("stderr %s", stderr.String())
+	}
+}

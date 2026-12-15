@@ -27,6 +27,10 @@ type ComposeDeps struct {
 	// InventoryPath is the user's global release.yaml, whose
 	// deploy.servers and deploy.instances are source config's data.
 	InventoryPath string
+	// Inventory, when set, loads the inventory from the user's resolved
+	// layers (the repository's local release.local.yaml over the global
+	// file) instead of reading InventoryPath.
+	Inventory func() (Inventory, error)
 	// Getenv reads the NERV_DEPLOY_* data of source env and the password
 	// variables (password_env) of source config.
 	Getenv func(string) string
@@ -343,7 +347,7 @@ func newSource(cfg composeSettings, deps ComposeDeps, env []string) Source {
 	case "infisical":
 		return ProviderSource{Proc: deps.Proc, Exe: deps.Exe, Plugin: "release-infisical", AppPath: cfg.appPath, Env: env}
 	case "config":
-		return ConfigSource{Path: deps.InventoryPath, App: cfg.app, Getenv: deps.Getenv}
+		return ConfigSource{Path: deps.InventoryPath, Load: deps.Inventory, App: cfg.app, Getenv: deps.Getenv}
 	}
 	return EnvSource{Getenv: deps.Getenv}
 }

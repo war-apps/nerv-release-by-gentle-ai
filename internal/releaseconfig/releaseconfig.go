@@ -19,10 +19,16 @@
 package releaseconfig
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"os"
+	"runtime"
 	"strings"
 	"time"
+
+	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
+	"github.com/war-apps/nerv-kit-by-gentle-ai/runner"
 
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/releaseconfig/yamlsection"
@@ -202,28 +208,67 @@ func (r *Release) Project(name string) (Project, bool) {
 // new place. Unlike nerv, there is no previous format to refuse:
 // nerv-release starts clean at release.yaml.
 func Load(repoRoot string) (*Release, error) {
+	rel, _, err := LoadWithWarnings(repoRoot)
+	return rel, err
+}
+
+// LoadWithWarnings is Load plus the warnings of the layer resolution, such
+// as a personal key the repository sets and that was ignored.
+//
+// The repository file is parsed on its own first, with the tolerant
+// per-block parse: its errors keep naming the file's own lines, and YAML
+// broken outside the release: section is still tolerated. Then the layers
+// are merged (global base, repository, local) and the merged section is
+// what is returned. When the repository file is not strict YAML the kit
+// cannot merge it: its own section is returned with a warning that the
+// other layers were not applied (the release: section has no personal
+// keys, so nothing personal can leak from the repository this way).
+func LoadWithWarnings(repoRoot string) (*Release, []string, error) {
+	own, ownErr := loadRepository(repoRoot)
+	if ownErr != nil && !errors.Is(ownErr, ErrNotConfigured) {
+		return nil, nil, ownErr
+	}
+	home, err := runner.HomeDir()
+	if err != nil {
+		return nil, nil, fmt.Errorf("release: %w", err)
+	}
+	cfg, res, err := workflowconfig.LoadForRoot(context.Background(), runner.ExecRunner{}, home, runtime.GOOS, repoRoot, nervrelease.ExtensionsFS())
+	if err != nil {
+		path := aiworkflow.ProjectConfigPath(repoRoot, workflowconfig.Tool)
+		if data, readErr := os.ReadFile(path); readErr == nil && !strictYAML(data) {
+			return own, []string{fmt.Sprintf("%s is not strict YAML, so the global and local release.yaml were not applied (%v)", path, err)}, ownErr
+		}
+		return nil, nil, fmt.Errorf("release: %w", err)
+	}
+	rel, err := LoadFrom(cfg)
+	return rel, res.Warnings, err
+}
+
+// loadRepository parses the release: section of the repository file
+// alone, as nerv-release did before the layers.
+func loadRepository(repoRoot string) (*Release, error) {
 	cfg, err := workflowconfig.Load("", "", repoRoot)
 	if err != nil {
 		return nil, fmt.Errorf("release: %w", err)
 	}
+	return LoadFrom(cfg)
+}
+
+// strictYAML reports whether data decodes as one YAML mapping (or nothing),
+// as the kit's layer resolver requires.
+func strictYAML(data []byte) bool {
+	var m map[string]any
+	return yaml.Unmarshal(data, &m) == nil
+}
+
+// LoadFrom parses the release: section of cfg, the configuration merged
+// from the global, repository and local layers
+// (workflowconfig.LoadLayered). A personal key can only have come from the
+// local or global layer: the kit ignores, with a warning, one set in the
+// repository.
+func LoadFrom(cfg workflowconfig.Config) (*Release, error) {
 	if !cfg.ProjectExists {
 		return nil, ErrNotConfigured
-	}
-	// R-S4: a project setting a personal (scope: user) key is refused,
-	// never silently honored. This scan parses the whole document as
-	// YAML (unlike the tolerant per-block parse below), so a scan error
-	// is not fatal here: it falls through to the normal parse, which
-	// reports whatever is actually wrong with the release: block.
-	personal, err := workflowconfig.LoadPersonal(nervrelease.ExtensionsFS())
-	if err != nil {
-		return nil, fmt.Errorf("release: %w", err)
-	}
-	if keys, err := workflowconfig.ProjectPersonalKeys(cfg.Project, personal); err == nil && len(keys) > 0 {
-		msgs := make([]string, len(keys))
-		for i, k := range keys {
-			msgs[i] = workflowconfig.PersonalKeyMessage(k)
-		}
-		return nil, &ValidationError{Problems: msgs}
 	}
 	rel, err := parse([]byte(cfg.Project.String()))
 	if err != nil {

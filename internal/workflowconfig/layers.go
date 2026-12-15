@@ -163,6 +163,51 @@ func LoadLayered(p layered.Paths, personal Personal, targetUserKeys []string) (C
 	return cfg, res, nil
 }
 
+// checkLocalNotSymlink refuses a local file, or its .ai-workflow
+// directory, that is a symlink: a repository could point it anywhere.
+func checkLocalNotSymlink(local string) error {
+	for _, path := range []string{filepath.Dir(local), local} {
+		if err := config.CheckFileNotSymlink(path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// LoadForRoot resolves release.yaml's layers for root, the top level of a
+// repository (as the loaders receive it), with the personal keys fsys's
+// manifests declare. In git it finds the layers as LayeredPaths does (the
+// main worktree's local file included); outside git, where nothing can be
+// tracked, it reads root's own files, still refusing a symlinked local
+// file.
+func LoadForRoot(ctx context.Context, r runner.Runner, home, goos, root string, fsys fs.FS) (Config, layered.Resolved, error) {
+	p, err := LayeredPaths(ctx, r, home, goos, root)
+	if err != nil {
+		return Config{}, layered.Resolved{}, err
+	}
+	if p.Root == "" {
+		p = layered.Paths{Tool: Tool, Root: root, Global: aiworkflow.UserConfigPath(home, goos, Tool)}
+		if Initialized(root) {
+			p.Repo = aiworkflow.ProjectConfigPath(root, Tool)
+			p.Local = layered.LocalPath(root, Tool)
+			if _, err := os.Lstat(p.Local); err == nil {
+				if err := checkLocalNotSymlink(p.Local); err != nil {
+					return Config{}, layered.Resolved{}, err
+				}
+			}
+		}
+	}
+	personal, err := LoadPersonal(fsys)
+	if err != nil {
+		return Config{}, layered.Resolved{}, err
+	}
+	targets, err := TargetUserKeys(fsys)
+	if err != nil {
+		return Config{}, layered.Resolved{}, err
+	}
+	return LoadLayered(p, personal, targets)
+}
+
 func fileExists(path string) bool {
 	if path == "" {
 		return false
@@ -186,12 +231,10 @@ func checkLocalUntracked(ctx context.Context, r runner.Runner, local string) err
 	if _, err := os.Lstat(local); err != nil {
 		return nil
 	}
-	dir := filepath.Dir(local)
-	for _, path := range []string{dir, local} {
-		if err := config.CheckFileNotSymlink(path); err != nil {
-			return err
-		}
+	if err := checkLocalNotSymlink(local); err != nil {
+		return err
 	}
+	dir := filepath.Dir(local)
 	root := filepath.Dir(dir)
 	want := filepath.Base(dir) + "/" + filepath.Base(local)
 	// :(icase) matches the directory in any case; a gitlink (submodule) at

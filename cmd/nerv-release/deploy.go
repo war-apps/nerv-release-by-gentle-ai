@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 
@@ -150,23 +149,19 @@ func (d deployCmd) run(ctx context.Context) (deployrun.Report, error) {
 	if err != nil {
 		return deployrun.Report{}, err
 	}
-	cfg, err := deployconfig.Load(top)
+	// One resolution of the layers serves both the deploy: section and the
+	// personal keys; a key still set where it moved from is refused first,
+	// naming migrate.
+	wc, _, err := personalConfig(d.opts, top, d.stderr)
+	if err != nil {
+		return deployrun.Report{}, &refusal.Error{Err: err}
+	}
+	cfg, err := deployconfig.LoadFrom(wc)
 	switch {
 	case errors.Is(err, deployconfig.ErrNotConfigured):
 		return deployrun.Report{}, refuse("the repository has no deploy: section in .ai-workflow/release.yaml")
 	case err != nil:
 		return deployrun.Report{}, &refusal.Error{Err: err}
-	}
-	home, err := resolveHome(d.opts.Home)
-	if err != nil {
-		return deployrun.Report{}, err
-	}
-	wc, err := workflowconfig.Load(home, runtime.GOOS, "")
-	if err != nil {
-		return deployrun.Report{}, err
-	}
-	if err := workflowconfig.RefuseMovedUserKeys(wc.User, wc.UserPath); err != nil {
-		return deployrun.Report{}, err
 	}
 	dir := d.dir
 	if !filepath.IsAbs(dir) {
@@ -189,9 +184,6 @@ func (d deployCmd) run(ctx context.Context) (deployrun.Report, error) {
 	o := deployrun.Options{
 		RepoRoot: top, ArtifactDir: dir, Config: cfg, Targets: d.targets, DryRun: d.dryRun, Rebase: d.rebase,
 		Providers: fsys, Proc: runner, Output: d.stderr,
-	}
-	if wc.Personal, err = workflowconfig.LoadPersonal(fsys); err != nil {
-		return deployrun.Report{}, err
 	}
 	o.UserValue = userProviderValue(wc)
 	if err := requireInfisicalProject(cfg, d.targets, o.UserValue); err != nil {

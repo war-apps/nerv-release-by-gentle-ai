@@ -2,15 +2,19 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"runtime"
 
+	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
 	"github.com/war-apps/nerv-kit-by-gentle-ai/layered"
 
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deploy"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/workflowconfig"
 )
 
@@ -86,4 +90,77 @@ func loadLayers(opts options, paths layered.Paths) (workflowconfig.Config, layer
 		return workflowconfig.Config{}, layered.Resolved{}, err
 	}
 	return workflowconfig.LoadLayered(paths, personal, targets)
+}
+
+// warnLayers prints each warning of the layer resolution to stderr.
+func warnLayers(stderr io.Writer, warnings []string) {
+	for _, w := range warnings {
+		fmt.Fprintf(stderr, "nerv-release: warning: %s\n", w)
+	}
+}
+
+// configDigest is the sha256 of top's resolved configuration (the merged
+// layers, rendered, and their warnings), printing the warnings to stderr:
+// a build is reused only when it was made with the same configuration.
+// When the layers cannot be resolved it hashes the repository file alone,
+// as before the layers.
+func configDigest(ctx context.Context, opts options, top string, stderr io.Writer) string {
+	h := sha256.New()
+	cfg, res, _, err := resolveConfig(ctx, opts, top)
+	if err != nil {
+		data, _ := os.ReadFile(aiworkflow.ProjectConfigPath(top, workflowconfig.Tool))
+		h.Write(data)
+		return hex.EncodeToString(h.Sum(nil))
+	}
+	warnLayers(stderr, res.Warnings)
+	io.WriteString(h, cfg.Project.String())
+	for _, w := range res.Warnings {
+		io.WriteString(h, "\x00"+w)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+// personalConfig resolves the layers for dir (the working directory when
+// empty) for a command that reads personal keys: they can only come from
+// the local or the global layer. A key still set where it moved from is
+// refused, naming its new place. The warnings go to stderr when it is not
+// nil.
+func personalConfig(opts options, dir string, stderr io.Writer) (workflowconfig.Config, layered.Paths, error) {
+	cfg, res, paths, err := resolveConfig(context.Background(), opts, dir)
+	if err != nil {
+		return workflowconfig.Config{}, layered.Paths{}, err
+	}
+	if stderr != nil {
+		warnLayers(stderr, res.Warnings)
+	}
+	if err := workflowconfig.RefuseMovedUserKeys(cfg.User, personalPlaces(paths)); err != nil {
+		return workflowconfig.Config{}, layered.Paths{}, err
+	}
+	return cfg, paths, nil
+}
+
+// personalPlaces names where personal keys are read from: the local file
+// (when the repository is initialized) and the global one.
+func personalPlaces(p layered.Paths) string {
+	if p.Local != "" {
+		return p.Local + " or " + p.Global
+	}
+	return p.Global
+}
+
+// layeredInventory is the deploy inventory (deploy.servers and
+// deploy.instances) of the user's own layers for dir: the repository's
+// local release.local.yaml over the global release.yaml. A deploy passes
+// its repository as dir (deployrun.RepoRootEnv); empty means the working
+// directory.
+func layeredInventory(opts options, dir string) (deploy.Inventory, error) {
+	wc, paths, err := personalConfig(opts, dir, nil)
+	if err != nil {
+		return deploy.Inventory{}, err
+	}
+	inv, err := deploy.ParseInventory([]byte(wc.User.String()))
+	if err != nil {
+		return deploy.Inventory{}, fmt.Errorf("%s: %w", personalPlaces(paths), err)
+	}
+	return inv, nil
 }

@@ -518,7 +518,7 @@ func (d *deployer) env(p provider) (deployprovider.Env, error) {
 		}
 	}
 	return deployprovider.Env{
-		Values: values, Lists: lists, Config: p.config, Dir: d.ws.dir, ProcEnv: d.o.ProcEnv, Output: d.o.Output,
+		Values: values, Lists: lists, Config: p.config, Dir: d.ws.dir, ProcEnv: withRepoRoot(d.o.ProcEnv, d.o.RepoRoot), Output: d.o.Output,
 		Payload: deployprovider.Payload{Target: p.target, Artifact: m, ArtifactDir: dir},
 	}, nil
 }
@@ -624,4 +624,24 @@ func sortedKeys(m map[string]string) []string {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// RepoRootEnv names the user's repository for a provider, which runs in
+// the deploy workspace: the native providers resolve the repository's
+// local release.local.yaml from it.
+const RepoRootEnv = "NERV_RELEASE_REPO_ROOT"
+
+// withRepoRoot is env (this process's environment when nil) with
+// RepoRootEnv set to root, replacing any value it had.
+func withRepoRoot(env []string, root string) []string {
+	if env == nil {
+		env = os.Environ()
+	}
+	out := make([]string, 0, len(env)+1)
+	for _, kv := range env {
+		if !strings.HasPrefix(kv, RepoRootEnv+"=") {
+			out = append(out, kv)
+		}
+	}
+	return append(out, RepoRootEnv+"="+root)
 }

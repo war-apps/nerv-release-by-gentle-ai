@@ -17,6 +17,7 @@ import (
 	"github.com/war-apps/nerv-kit-by-gentle-ai/runner"
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deploy"
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deployrun"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/proc"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/releaseclone"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/releaseplan"
@@ -253,8 +254,13 @@ func runDeploySSHCompose(op string, stdout, stderr io.Writer, opts options) int 
 		runner = opts.DeployProc
 	}
 	getenv := opts.Getenv
+	// The repository a deploy passes (deployrun.RepoRootEnv) is read from
+	// the real environment unless a test injects Getenv.
+	repoRoot := os.Getenv(deployrun.RepoRootEnv)
 	if getenv == nil {
 		getenv = func(string) string { return "" }
+	} else {
+		repoRoot = getenv(deployrun.RepoRootEnv)
 	}
 	stdin := opts.Stdin
 	if stdin == nil {
@@ -269,6 +275,7 @@ func runDeploySSHCompose(op string, stdout, stderr io.Writer, opts options) int 
 	return deploy.RunComposeOp(ctx, op, stdin, stdout, deploy.ComposeDeps{
 		Proc: runner, Exe: selfExe(opts), Getenv: getenv, Home: home, Output: stderr, Sleep: opts.DeploySleep,
 		InventoryPath: aiworkflow.UserConfigPath(home, runtime.GOOS, workflowconfig.Tool),
+		Inventory:     func() (deploy.Inventory, error) { return layeredInventory(opts, repoRoot) },
 	})
 }
 
