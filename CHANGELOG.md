@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Configuration scopes: `release.yaml` resolves key by key from the local
+  `.ai-workflow/release.local.yaml` (one user's own, ignored by git
+  through `.ai-workflow/*.local.yaml*`), the repository's
+  `.ai-workflow/release.yaml` and the global `release.yaml`, the base of
+  every initialized repository.
+- `nerv-release config show [--json] [--cwd <dir>]` prints the resolved
+  configuration: values, each key's source and the warnings, secrets
+  redacted.
+- `nerv-release configure --scope global|repo|local` and `--cwd <dir>`
+  save a key to one file; on a terminal in an initialized repository the
+  wizard asks where to save.
+
+### Changed
+
+- A personal key (`scope: user` provider keys, `deploy.servers`,
+  `deploy.instances`) set in the repository file is now ignored with a
+  warning instead of refusing the configuration; it is read from the
+  local and global files only.
+- `nerv-release configure --set` accepts `scope: repo` keys for the
+  global file and the repository file too.
+- A dry run's build is reused only when every layer of the configuration
+  is unchanged.
+
 ## [2.1.0] - 2026-12-04
 
 ### Added

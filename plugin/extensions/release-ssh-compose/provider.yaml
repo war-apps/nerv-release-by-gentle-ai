@@ -15,7 +15,9 @@
 #
 # Ported from nerv's plugins/release-ssh-compose/provider.yaml for U3's
 # config layer (its scope: user keys: ssh_auth, ssh_key_file,
-# ssh_known_hosts, ssh_connect_timeout). With source infisical the server
+# ssh_known_hosts, ssh_connect_timeout). A scope: user key is personal:
+# read from the local release.local.yaml or the global release.yaml,
+# never from the repository file. With source infisical the server
 # keys come from
 # /_servers/<DOCKER_DEPLOY_HOST>/ when the app folder names one. The deploy run
 # itself (preflight/publish/deploy/verify, internal/deployrun) is U4.
@@ -34,7 +36,7 @@ config:
     scope: repo
     type: string
     default: config
-    prompt: Where the deploy data comes from (config, your global release.yaml's deploy.servers and deploy.instances; env; or infisical)
+    prompt: Where the deploy data comes from (config, the deploy.servers and deploy.instances of your local or global release.yaml; env; or infisical)
   - key: app
     scope: repo
     type: string
