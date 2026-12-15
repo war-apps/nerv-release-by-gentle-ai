@@ -1,0 +1,209 @@
+package workflowconfig
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
+	"github.com/war-apps/nerv-kit-by-gentle-ai/layered"
+	"github.com/war-apps/nerv-kit-by-gentle-ai/runner"
+	"gopkg.in/yaml.v3"
+
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/config"
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/provider"
+)
+
+// inventoryKeys are the deploy inventory: which servers exist and which
+// app runs where. They name hosts, users and credentials of this user's
+// machines, so they are personal: a repository must never redirect where
+// a deploy connects.
+var inventoryKeys = []string{"deploy.servers", "deploy.instances"}
+
+// TargetUserKeys lists the scope: user config keys of every target
+// provider of fsys: the keys a deploy.targets[] item's config: must not
+// set from the repository.
+func TargetUserKeys(fsys fs.FS) ([]string, error) {
+	if fsys == nil {
+		return nil, nil
+	}
+	entries, err := fs.ReadDir(fsys, ".")
+	if err != nil {
+		return nil, fmt.Errorf("listing providers: %w", err)
+	}
+	var keys []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if _, err := fs.Stat(fsys, e.Name()+"/"+provider.ProviderFile); err != nil {
+			continue
+		}
+		prov, _, err := provider.LoadProvider(fsys, e.Name())
+		if err != nil {
+			return nil, err
+		}
+		if prov.Slot != "target" {
+			continue
+		}
+		for _, c := range prov.Config {
+			if c.Scope == "user" {
+				keys = append(keys, c.Key)
+			}
+		}
+	}
+	return keys, nil
+}
+
+// Rules marks the personal keys of release.yaml for the kit's resolver:
+// every scope: user provider key at <section>.providers.<provider>.<key>
+// (personal), the same keys of a target provider inside a
+// deploy.targets[] item's config: (targetUserKeys), and the deploy
+// inventory. The kit passes case-folded paths, with "[]" for a list item.
+func Rules(personal Personal, targetUserKeys []string) layered.Rules {
+	keys := map[string]bool{}
+	for k := range personal.keys {
+		keys[strings.ToLower(k)] = true
+	}
+	for _, k := range targetUserKeys {
+		keys["deploy.targets[].config."+strings.ToLower(k)] = true
+	}
+	for _, k := range inventoryKeys {
+		keys[k] = true
+	}
+	return layered.Rules{Personal: func(path string) bool {
+		for k := path; k != ""; {
+			if keys[k] {
+				return true
+			}
+			i := strings.LastIndex(k, ".")
+			if i < 0 {
+				return false
+			}
+			k = k[:i]
+		}
+		return false
+	}}
+}
+
+// Initialized reports whether root holds a .ai-workflow/release.yaml: only
+// then do the repository and local layers (and the global base) apply.
+func Initialized(root string) bool {
+	if root == "" {
+		return false
+	}
+	_, err := os.Stat(aiworkflow.ProjectConfigPath(root, Tool))
+	return err == nil
+}
+
+// LayeredPaths finds release.yaml's three layers for cwd. Outside an
+// initialized repository only the global file is read. A local file that
+// git tracks, that is a symlink or that git cannot vouch for is refused.
+func LayeredPaths(ctx context.Context, r runner.Runner, home, goos, cwd string) (layered.Paths, error) {
+	p, err := layered.Discover(ctx, r, home, goos, Tool, cwd)
+	if err != nil {
+		return layered.Paths{}, err
+	}
+	p.Global = aiworkflow.UserConfigPath(home, goos, Tool)
+	if !Initialized(p.Root) {
+		p.Repo, p.Local = "", ""
+	}
+	if err := checkLocalUntracked(ctx, r, p.Local); err != nil {
+		return layered.Paths{}, err
+	}
+	return p, nil
+}
+
+// LoadLayered resolves release.yaml's layers key by key. The global
+// file's defaults: block is a seed for nerv-release init, not
+// configuration, so it is left out. The merged values come back both as
+// the kit's Resolved (values, sources, warnings) and as a Config whose
+// Project and User documents are the merged values rendered as YAML: the
+// existing parsers read them unchanged, and a personal key in them can
+// only have come from the local or the global layer.
+func LoadLayered(p layered.Paths, personal Personal, targetUserKeys []string) (Config, layered.Resolved, error) {
+	res, err := layered.Load(p, Rules(personal, targetUserKeys))
+	if err != nil {
+		return Config{}, layered.Resolved{}, err
+	}
+	delete(res.Values, DefaultsKey)
+	for key := range res.Sources {
+		if key == DefaultsKey || strings.HasPrefix(key, DefaultsKey+".") {
+			delete(res.Sources, key)
+		}
+	}
+	for i, w := range res.Warnings {
+		res.Warnings[i] = strings.Replace(w, "(nerv migrate offers this)", "(nerv-release migrate offers this)", 1)
+	}
+	text := ""
+	if len(res.Values) > 0 {
+		// Two-space indentation: config.Document reads nested keys by it.
+		var buf bytes.Buffer
+		enc := yaml.NewEncoder(&buf)
+		enc.SetIndent(2)
+		if err := enc.Encode(res.Values); err != nil {
+			return Config{}, layered.Resolved{}, err
+		}
+		text = buf.String()
+	}
+	merged := config.Parse(text)
+	cfg := Config{
+		UserPath:      p.Global,
+		ProjectPath:   p.Repo,
+		ProjectExists: p.Repo != "" && Initialized(p.Root),
+		UserExists:    fileExists(p.Global),
+		User:          merged,
+		Project:       merged,
+		Personal:      personal,
+	}
+	return cfg, res, nil
+}
+
+func fileExists(path string) bool {
+	if path == "" {
+		return false
+	}
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+// checkLocalUntracked refuses a local file that git tracks: it was written
+// by whoever committed it, not by this user, so reading it as the user's
+// own layer would let a repository set anyone's personal keys. It fails
+// closed: a symlinked file or directory, or a git that cannot answer, is
+// refused too. Tracked names are compared case-insensitively, because on a
+// case-insensitive file system a committed .AI-WORKFLOW/RELEASE.LOCAL.YAML
+// is the file opened as .ai-workflow/release.local.yaml; a .ai-workflow
+// recorded as a gitlink (a submodule) counts as tracked as well.
+func checkLocalUntracked(ctx context.Context, r runner.Runner, local string) error {
+	if local == "" {
+		return nil
+	}
+	if _, err := os.Lstat(local); err != nil {
+		return nil
+	}
+	dir := filepath.Dir(local)
+	for _, path := range []string{dir, local} {
+		if err := config.CheckFileNotSymlink(path); err != nil {
+			return err
+		}
+	}
+	root := filepath.Dir(dir)
+	want := filepath.Base(dir) + "/" + filepath.Base(local)
+	// :(icase) matches the directory in any case; a gitlink (submodule) at
+	// the directory itself is listed as the directory's own path.
+	stdout, stderr, code, err := r.Run(ctx, "git", "-C", root, "ls-files", "-z", "--", ":(icase)"+filepath.Base(dir))
+	if err != nil || code != 0 {
+		return fmt.Errorf("cannot tell whether %s is tracked by git (%s): refusing to read it", local, strings.TrimSpace(stderr))
+	}
+	for _, tracked := range strings.Split(stdout, "\x00") {
+		if strings.EqualFold(tracked, want) || strings.EqualFold(tracked, filepath.Base(dir)) {
+			return fmt.Errorf("%s is tracked by git: a local file belongs to one user and must not be committed (run git rm --cached %s)", local, tracked)
+		}
+	}
+	return nil
+}
