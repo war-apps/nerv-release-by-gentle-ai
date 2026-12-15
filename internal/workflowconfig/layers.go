@@ -177,9 +177,10 @@ func checkLocalNotSymlink(local string) error {
 // LoadForRoot resolves release.yaml's layers for root, the top level of a
 // repository (as the loaders receive it), with the personal keys fsys's
 // manifests declare. In git it finds the layers as LayeredPaths does (the
-// main worktree's local file included); outside git, where nothing can be
-// tracked, it reads root's own files, still refusing a symlinked local
-// file.
+// main worktree's local file included). Outside git it reads root's
+// repository file and the global one only: nothing there can prove that a
+// local file is this user's own rather than shipped with the directory
+// (an unpacked archive), so the local layer is never read.
 func LoadForRoot(ctx context.Context, r runner.Runner, home, goos, root string, fsys fs.FS) (Config, layered.Resolved, error) {
 	p, err := LayeredPaths(ctx, r, home, goos, root)
 	if err != nil {
@@ -189,12 +190,6 @@ func LoadForRoot(ctx context.Context, r runner.Runner, home, goos, root string, 
 		p = layered.Paths{Tool: Tool, Root: root, Global: aiworkflow.UserConfigPath(home, goos, Tool)}
 		if Initialized(root) {
 			p.Repo = aiworkflow.ProjectConfigPath(root, Tool)
-			p.Local = layered.LocalPath(root, Tool)
-			if _, err := os.Lstat(p.Local); err == nil {
-				if err := checkLocalNotSymlink(p.Local); err != nil {
-					return Config{}, layered.Resolved{}, err
-				}
-			}
 		}
 	}
 	personal, err := LoadPersonal(fsys)

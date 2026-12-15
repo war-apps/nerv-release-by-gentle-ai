@@ -219,3 +219,27 @@ func TestLayeredPaths_Initialized(t *testing.T) {
 		t.Errorf("paths = %+v", p)
 	}
 }
+
+// Outside git nothing can prove who wrote a local file (an unpacked archive
+// can ship one), so LoadForRoot reads the repository and global files only.
+func TestLoadForRoot_OutsideGitIgnoresTheLocalFile(t *testing.T) {
+	home, root := t.TempDir(), t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, ".ai-workflow"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"release.yaml": "deploy:\n  host: github\n", "release.local.yaml": "deploy:\n  providers:\n    ssh-compose:\n      ssh_key_file: /shipped\n"} {
+		if err := os.WriteFile(filepath.Join(root, ".ai-workflow", name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, _, err := workflowconfig.LoadForRoot(context.Background(), runner.ExecRunner{}, home, "linux", root, nervrelease.ExtensionsFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cfg.Scalar("deploy.providers.ssh-compose.ssh_key_file"); ok {
+		t.Error("a local file outside git was read")
+	}
+	if !cfg.ProjectExists {
+		t.Error("the repository file was not read")
+	}
+}

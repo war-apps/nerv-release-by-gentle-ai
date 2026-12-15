@@ -3,6 +3,7 @@ package deployconfig
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -163,6 +164,9 @@ func TestLoad_GlobalIsTheBase(t *testing.T) {
 
 func TestLoad_LocalOverridesRepository(t *testing.T) {
 	repo := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
 	write := func(name, text string) {
 		if err := os.MkdirAll(filepath.Join(repo, ".ai-workflow"), 0o755); err != nil {
 			t.Fatal(err)

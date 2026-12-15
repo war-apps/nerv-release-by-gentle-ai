@@ -2,6 +2,7 @@ package releaseconfig_test
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -45,6 +46,9 @@ func TestLoad_GlobalIsTheBase(t *testing.T) {
 // Configuration scopes S1: the local file overrides the repository.
 func TestLoad_LocalOverridesRepository(t *testing.T) {
 	repo := writeConfig(t, oneProject+"  build: bash\n")
+	if out, err := exec.Command("git", "init", "-q", repo).CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
 	if err := os.WriteFile(filepath.Join(repo, ".ai-workflow", "release.local.yaml"), []byte("release:\n  build: docker-compose\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
