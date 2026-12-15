@@ -159,7 +159,9 @@ func Load(repoRoot string) (*Deploy, error) {
 // the repository. A key that moved to another provider
 // (workflowconfig.MovedUserKeys) is still refused, naming its new place.
 func LoadFrom(cfg workflowconfig.Config) (*Deploy, error) {
-	if !cfg.ProjectExists {
+	// A deploy: section only the global file sets (personal provider keys,
+	// the inventory) does not configure this repository's deploy.
+	if !cfg.ProjectExists || (cfg.Sections != nil && !cfg.Sections["deploy"]) {
 		return nil, ErrNotConfigured
 	}
 	if err := refuseMovedKeys(cfg.Project); err != nil {
@@ -175,7 +177,35 @@ func LoadFrom(cfg workflowconfig.Config) (*Deploy, error) {
 	if err := refuseTargetMovedKeys(d); err != nil {
 		return nil, fmt.Errorf("%s: %w", cfg.ProjectPath, err)
 	}
+	if err := refuseSharedProviderKeys(d, cfg.Personal); err != nil {
+		return nil, fmt.Errorf("%s: %w", cfg.ProjectPath, err)
+	}
 	return d, nil
+}
+
+// refuseSharedProviderKeys reports every deploy.providers.<provider>.<key>
+// that is not personal: deploy reads that place for personal keys only
+// (a target's settings are its deploy.targets[].config), so such a key
+// would be silently ignored.
+func refuseSharedProviderKeys(d *Deploy, personal workflowconfig.Personal) error {
+	var msgs []string
+	for _, name := range slices.Sorted(maps.Keys(d.Providers)) {
+		keys, ok := d.Providers[name].(map[string]any)
+		if !ok {
+			msgs = append(msgs, fmt.Sprintf("deploy.providers.%s must be a mapping of the provider's personal keys", name))
+			continue
+		}
+		for _, key := range slices.Sorted(maps.Keys(keys)) {
+			path := "deploy.providers." + name + "." + key
+			if !personal.Has(path) {
+				msgs = append(msgs, fmt.Sprintf("%s is not a personal key: a target's settings go in deploy.targets[].config", path))
+			}
+		}
+	}
+	if len(msgs) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(msgs, "; "))
 }
 
 // refuseMovedKeys reports every key the document still sets under the

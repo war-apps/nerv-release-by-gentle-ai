@@ -267,7 +267,9 @@ func strictYAML(data []byte) bool {
 // local or global layer: the kit ignores, with a warning, one set in the
 // repository.
 func LoadFrom(cfg workflowconfig.Config) (*Release, error) {
-	if !cfg.ProjectExists {
+	// Release keys only the global file sets are a base, not a release
+	// configuration of this repository.
+	if !cfg.ProjectExists || (cfg.Sections != nil && !cfg.Sections["release"]) {
 		return nil, ErrNotConfigured
 	}
 	rel, err := parse([]byte(cfg.Project.String()))

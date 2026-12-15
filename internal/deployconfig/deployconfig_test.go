@@ -185,3 +185,22 @@ func TestLoad_LocalOverridesRepository(t *testing.T) {
 		t.Errorf("remote = %q, want the local one", d.Git.Remote)
 	}
 }
+
+// Final review I1: the global file's personal deploy keys and inventory
+// do not make a release-only repository deploy-configured.
+func TestLoad_GlobalPersonalKeysDoNotConfigureDeploy(t *testing.T) {
+	writeGlobal(t, "deploy:\n  providers:\n    ssh-compose:\n      ssh_key_file: ~/.ssh/k\n  servers:\n    prod:\n      host: h\n      user: u\n")
+	if _, err := load(t, "release:\n  version: conventional-commits\n"); !errors.Is(err, ErrNotConfigured) {
+		t.Errorf("Load = %v, want ErrNotConfigured", err)
+	}
+}
+
+// Final review I3: a scope: repo provider key under deploy.providers is
+// read by nothing (a target's settings live in deploy.targets[].config),
+// so it is refused instead of silently ignored.
+func TestLoad_RefusesARepoKeyUnderDeployProviders(t *testing.T) {
+	_, err := load(t, "deploy:\n  host: github\n  providers:\n    ssh-compose:\n      ssh_port: 2222\n")
+	if err == nil || !strings.Contains(err.Error(), "deploy.providers.ssh-compose.ssh_port") || !strings.Contains(err.Error(), "deploy.targets[].config") {
+		t.Errorf("Load = %v", err)
+	}
+}

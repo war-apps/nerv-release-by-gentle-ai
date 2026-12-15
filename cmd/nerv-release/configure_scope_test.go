@@ -47,11 +47,37 @@ func TestConfigureScope_LocalWritesTheLocalFileAndIgnoresIt(t *testing.T) {
 
 func TestConfigureScope_RepoSavesARepoKey(t *testing.T) {
 	w := newScopeWorld(t, true)
-	if code, _, errOut := configureIn(t, w, false, "", "--set", "ssh-compose.ssh_port=2222", "--scope", "repo", "--cwd", w.repo); code != 0 {
+	if code, _, errOut := configureIn(t, w, false, "", "--set", "bash.shared_host=true", "--scope", "repo", "--cwd", w.repo); code != 0 {
 		t.Fatalf("exit %d, stderr %q", code, errOut)
 	}
-	if !strings.Contains(readFile(t, w.repoFile()), "ssh_port: 2222") {
+	if !strings.Contains(readFile(t, w.repoFile()), "shared_host: true") {
 		t.Errorf("repo file %q", readFile(t, w.repoFile()))
+	}
+}
+
+// Final review I3: a target provider's scope: repo key is read from
+// deploy.targets[].config only, so configure refuses it rather than write
+// a key nothing reads.
+func TestConfigureScope_RefusesATargetRepoKey(t *testing.T) {
+	w := newScopeWorld(t, true)
+	code, _, errOut := configureIn(t, w, false, "", "--set", "ssh-compose.ssh_port=2222", "--scope", "repo", "--cwd", w.repo)
+	if code != 1 || !strings.Contains(errOut, "deploy.targets[].config") {
+		t.Errorf("exit %d, stderr %q", code, errOut)
+	}
+}
+
+// Final review I4: printing and a global save never resolve the
+// repository's layers, so a local file git tracks does not stop them.
+func TestConfigureScope_PrintAndGlobalSetIgnoreTheRepository(t *testing.T) {
+	w := newScopeWorld(t, true)
+	w.write(t, w.local(), "deploy:\n  host: x\n")
+	if out, err := exec.Command("git", "-C", w.repo, "add", "-f", ".ai-workflow/release.local.yaml").CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v %s", err, out)
+	}
+	for _, args := range [][]string{{"--print", "--cwd", w.repo}, {"--set", "ssh-compose.ssh_key_file=/k", "--cwd", w.repo}} {
+		if code, _, errOut := configureIn(t, w, false, "", args...); code != 0 {
+			t.Errorf("%v: exit %d, stderr %q", args, code, errOut)
+		}
 	}
 }
 
@@ -95,7 +121,7 @@ func TestConfigureScope_SymlinkedRepositoryFileRefused(t *testing.T) {
 	if err := os.Symlink(target, w.repoFile()); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
-	code, _, errOut := configureIn(t, w, false, "", "--set", "ssh-compose.ssh_port=2222", "--scope", "repo", "--cwd", w.repo)
+	code, _, errOut := configureIn(t, w, false, "", "--set", "bash.shared_host=true", "--scope", "repo", "--cwd", w.repo)
 	if code != 1 || !strings.Contains(errOut, "symlink") {
 		t.Errorf("exit %d, stderr %q", code, errOut)
 	}

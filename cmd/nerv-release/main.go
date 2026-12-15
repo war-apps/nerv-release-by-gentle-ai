@@ -17,7 +17,6 @@ import (
 	"github.com/war-apps/nerv-kit-by-gentle-ai/runner"
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deploy"
-	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deployrun"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/proc"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/releaseclone"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/releaseplan"
@@ -256,11 +255,9 @@ func runDeploySSHCompose(op string, stdout, stderr io.Writer, opts options) int 
 	getenv := opts.Getenv
 	// The repository a deploy passes (deployrun.RepoRootEnv) is read from
 	// the real environment unless a test injects Getenv.
-	repoRoot := os.Getenv(deployrun.RepoRootEnv)
+	repoRoot := namedRepoRoot(opts)
 	if getenv == nil {
 		getenv = func(string) string { return "" }
-	} else {
-		repoRoot = getenv(deployrun.RepoRootEnv)
 	}
 	stdin := opts.Stdin
 	if stdin == nil {

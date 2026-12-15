@@ -60,3 +60,19 @@ func TestLayeredInventory_ReadsTheNamedRepository(t *testing.T) {
 		t.Errorf("environments = %v, err = %v", inv.Environments(), err)
 	}
 }
+
+// Final review I2: during a deploy the source provider runs in the deploy
+// workspace; NERV_RELEASE_REPO_ROOT names the repository whose local file
+// applies.
+func TestInfisicalUserConfig_ReadsTheNamedRepository(t *testing.T) {
+	w := newScopeWorld(t, true)
+	w.write(t, w.global(), "deploy:\n  providers:\n    infisical:\n      project_id: global-id\n")
+	w.write(t, w.local(), "deploy:\n  providers:\n    infisical:\n      project_id: local-id\n")
+	t.Chdir(t.TempDir())
+	t.Setenv("NERV_RELEASE_REPO_ROOT", w.repo)
+
+	id, _, err := infisicalUserConfig(defaultOptions())
+	if err != nil || id != "local-id" {
+		t.Errorf("project_id = %q, err = %v", id, err)
+	}
+}

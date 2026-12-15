@@ -54,7 +54,7 @@ func runSourceInfisical(op string, stdout, stderr io.Writer, opts options) int {
 // domain from the user's own layers: the local release.local.yaml of the
 // working directory's repository over the global release.yaml.
 func infisicalUserConfig(opts options) (projectID, domain string, err error) {
-	wc, _, err := personalConfig(opts, "", nil)
+	wc, _, err := personalConfig(opts, namedRepoRoot(opts), nil)
 	if err != nil {
 		return "", "", err
 	}

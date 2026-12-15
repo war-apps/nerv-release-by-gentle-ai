@@ -116,7 +116,7 @@ func TestRunConfigure_Set_PersistsAndPrintsOldNew(t *testing.T) {
 func TestRunConfigure_Set_RepoScopeKey_SavedGlobally(t *testing.T) {
 	opts := fakeConfigureOptions(t, false, "")
 	var stdout, stderr bytes.Buffer
-	if code := runConfigure([]string{"--set", "ssh-compose.environment=prod"}, &stdout, &stderr, opts); code != 0 {
+	if code := runConfigure([]string{"--set", "bash.shared_host=true"}, &stdout, &stderr, opts); code != 0 {
 		t.Fatalf("code %d, stderr %q", code, stderr.String())
 	}
 }

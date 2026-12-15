@@ -151,10 +151,16 @@ func LoadLayered(p layered.Paths, personal Personal, targetUserKeys []string) (C
 		text = buf.String()
 	}
 	merged := config.Parse(text)
+	exists := p.Repo != "" && Initialized(p.Root)
+	sections, err := repoSections(p.Repo, exists)
+	if err != nil {
+		return Config{}, layered.Resolved{}, err
+	}
 	cfg := Config{
+		Sections:      sections,
 		UserPath:      p.Global,
 		ProjectPath:   p.Repo,
-		ProjectExists: p.Repo != "" && Initialized(p.Root),
+		ProjectExists: exists,
 		UserExists:    fileExists(p.Global),
 		User:          merged,
 		Project:       merged,
@@ -165,6 +171,29 @@ func LoadLayered(p layered.Paths, personal Personal, targetUserKeys []string) (C
 
 // checkLocalNotSymlink refuses a local file, or its .ai-workflow
 // directory, that is a symlink: a repository could point it anywhere.
+// repoSections are the top-level sections the repository file itself
+// declares: the shared statement of what this repository uses. A section
+// only the global or local file sets (personal keys, the inventory, a
+// base) does not configure the repository.
+func repoSections(repo string, exists bool) (map[string]bool, error) {
+	sections := map[string]bool{}
+	if !exists {
+		return sections, nil
+	}
+	data, err := os.ReadFile(repo)
+	if err != nil {
+		return nil, err
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, fmt.Errorf("%s: %w", repo, err)
+	}
+	for key := range doc {
+		sections[key] = true
+	}
+	return sections, nil
+}
+
 func checkLocalNotSymlink(local string) error {
 	for _, path := range []string{filepath.Dir(local), local} {
 		if err := config.CheckFileNotSymlink(path); err != nil {

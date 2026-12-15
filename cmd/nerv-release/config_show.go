@@ -15,6 +15,7 @@ import (
 
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deploy"
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deployrun"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/workflowconfig"
 )
 
@@ -163,4 +164,14 @@ func layeredInventory(opts options, dir string) (deploy.Inventory, error) {
 		return deploy.Inventory{}, fmt.Errorf("%s: %w", personalPlaces(paths), err)
 	}
 	return inv, nil
+}
+
+// namedRepoRoot is the repository a deploy names to the providers it runs
+// in its workspace (deployrun.RepoRootEnv), read from the real environment
+// unless a test injects Getenv; empty means the working directory.
+func namedRepoRoot(opts options) string {
+	if opts.Getenv != nil {
+		return opts.Getenv(deployrun.RepoRootEnv)
+	}
+	return os.Getenv(deployrun.RepoRootEnv)
 }

@@ -102,11 +102,11 @@ func TestSet_PersonalKey_WritesAndReturnsOldNew(t *testing.T) {
 // base of every initialized repository.
 func TestSet_RepoScopeKey_SavedGlobally(t *testing.T) {
 	deps := newDeps(t)
-	if _, err := configure.Set(deps, "ssh-compose.environment=prod"); err != nil {
+	if _, err := configure.Set(deps, "bash.shared_host=true"); err != nil {
 		t.Fatalf("Set() error = %v", err)
 	}
 	data, err := os.ReadFile(deps.GlobalPath)
-	if err != nil || !strings.Contains(string(data), "environment: prod") {
+	if err != nil || !strings.Contains(string(data), "shared_host: true") {
 		t.Errorf("%s = %q, %v", deps.GlobalPath, data, err)
 	}
 }

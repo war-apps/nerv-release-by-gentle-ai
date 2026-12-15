@@ -112,10 +112,17 @@ func runConfigure(args []string, stdout, stderr io.Writer, opts options) int {
 			return 1
 		}
 	}
-	paths, err := workflowconfig.LayeredPaths(context.Background(), deps.Runner, home, runtime.GOOS, dir)
-	if err != nil {
-		fmt.Fprintf(stderr, "nerv-release configure: %v\n", err)
-		return 1
+	// The repository's layers are resolved only to save there or to ask
+	// where to save: printing and a global save never read the repository,
+	// so a broken or tracked local file cannot stop them.
+	terminalWizard := len(sets) == 0 && !*printFlag && !*jsonFlag && *answersFlag == "" &&
+		opts.IsTerminal != nil && opts.IsTerminal() && opts.Stdin != nil
+	paths := layered.Paths{Tool: workflowconfig.Tool, Global: deps.GlobalPath}
+	if scope != layered.Global || terminalWizard {
+		if paths, err = workflowconfig.LayeredPaths(context.Background(), deps.Runner, home, runtime.GOOS, dir); err != nil {
+			fmt.Fprintf(stderr, "nerv-release configure: %v\n", err)
+			return 1
+		}
 	}
 	deps.Paths, deps.Scope = paths, layered.Layer(*scopeFlag)
 

@@ -1,6 +1,7 @@
 package releaseconfig_test
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -86,5 +87,14 @@ func TestLoad_NonStrictRepositoryWarnsLayersNotApplied(t *testing.T) {
 	}
 	if rel.Build != "" || len(warnings) != 1 || !strings.Contains(warnings[0], "were not applied") {
 		t.Errorf("build = %q, warnings = %v", rel.Build, warnings)
+	}
+}
+
+// Final review I1: global release keys alone do not make a repository
+// release-configured: it stays the single built-in project.
+func TestLoad_GlobalKeysDoNotConfigureRelease(t *testing.T) {
+	writeGlobalRelease(t, "release:\n  providers:\n    conventional-commits:\n      tag_format: \"rel-${version}\"\n")
+	if _, err := releaseconfig.Load(writeConfig(t, "deploy:\n  host: github\n")); !errors.Is(err, releaseconfig.ErrNotConfigured) {
+		t.Errorf("Load = %v, want ErrNotConfigured", err)
 	}
 }

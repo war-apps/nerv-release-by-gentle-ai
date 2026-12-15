@@ -218,7 +218,11 @@ func SetScoped(deps Deps, paths layered.Paths, scope layered.Layer, kv string) (
 	if !provider.ValidValue(ck.Type, value) {
 		return SetResult{}, fmt.Errorf("%s.%s: %q is not a valid %s", providerName, configKey, value, ck.Type)
 	}
-	item := setItem{key: key, path: userKeyPath(p, configKey), value: value, personal: ck.Scope == "user"}
+	personal := ck.Scope == "user"
+	if !personal && workflowconfig.SectionOf(p.Slot) == "deploy" {
+		return SetResult{}, fmt.Errorf("%s.%s is a target setting: set it in deploy.targets[].config (/release:deploy-setup); deploy.providers holds personal keys only", providerName, configKey)
+	}
+	item := setItem{key: key, path: userKeyPath(p, configKey), value: value, personal: personal}
 	results, err := saveItems(deps, paths, scope, []setItem{item})
 	if err != nil {
 		return SetResult{}, err
