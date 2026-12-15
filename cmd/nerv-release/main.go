@@ -50,8 +50,10 @@ Engine commands:
                          moved into release.yaml (see "nerv-release migrate --help")
 
 Tool commands:
-  install [--no-configure]
-                         Install nerv-release (see "nerv-release install --help")
+  install [--no-configure] [--with-provider <name>] [--without-provider <name>]
+                         Install nerv-release; --with-provider infisical
+                         activates the optional Infisical source provider
+                         (see "nerv-release install --help")
   upgrade [--alpha | --rc]
                          Replace this binary with the newest release
   configure [--print] [--json] [--set k=v] [--answers f]

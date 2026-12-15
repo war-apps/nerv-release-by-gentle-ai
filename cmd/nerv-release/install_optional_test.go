@@ -191,3 +191,12 @@ func TestConfigureSeesTheActiveInfisicalProvider(t *testing.T) {
 		t.Errorf("active: ActiveProviders = %v", got)
 	}
 }
+
+// The top-level help names install's optional-provider flags.
+func TestHelpNamesInstallProviderFlags(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	run([]string{"help"}, &stdout, &stderr, testOptions(t.TempDir()))
+	if !strings.Contains(stdout.String()+stderr.String(), "install [--no-configure] [--with-provider <name>] [--without-provider <name>]") {
+		t.Errorf("help = %s%s", stdout.String(), stderr.String())
+	}
+}
