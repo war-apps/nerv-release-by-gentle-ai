@@ -5,6 +5,8 @@ import (
 	"io"
 	"slices"
 
+	"github.com/war-apps/nerv-kit-by-gentle-ai/layered"
+
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/config"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/provider"
 )
@@ -33,8 +35,10 @@ type WizardResult struct {
 // provider is active (Deps.ActiveProviders), it first asks the deploy
 // data source of upgrade-check (config or infisical), writing
 // ssh-compose's upgrade_source, and asks infisical's keys only when it
-// is chosen. It then shows a diff of every changed key and writes the
-// global release.yaml only on confirmation.
+// is chosen. It then shows a diff of every changed key and writes only on
+// confirmation, in one write: to the global release.yaml, or, when
+// deps.Scope or the answer to the scope question says so, to this
+// repository's release.local.yaml.
 //
 // in is read one line at a time: a real terminal, or an --answers file
 // (one answer per line). A genuinely exhausted reader before the wizard
@@ -47,13 +51,30 @@ func RunWizard(deps Deps, in io.Reader, out io.Writer) (WizardResult, error) {
 	if err != nil {
 		return WizardResult{}, err
 	}
-	doc, previous, err := loadDocument(deps.GlobalPath)
+	paths := deps.paths()
+	scope := deps.Scope
+	switch scope {
+	case "":
+		scope = layered.Global
+		if deps.AskScope && paths.Repo != "" {
+			if scope, err = s.scope(); err != nil {
+				return WizardResult{}, err
+			}
+		}
+	case layered.Repo:
+		return WizardResult{}, fmt.Errorf("the wizard sets personal keys only: use --scope local or --scope global: %w", ErrPersonalInRepo)
+	}
+	if err := checkScope(paths, scope, nil); err != nil {
+		return WizardResult{}, err
+	}
+	target := targetPath(paths, scope)
+	doc, previous, err := loadDocument(target)
 	if err != nil {
 		return WizardResult{}, err
 	}
 
 	fmt.Fprintln(out, "--- nerv-release configuration ---")
-	fmt.Fprintf(out, "File: %s\n\n", deps.GlobalPath)
+	fmt.Fprintf(out, "File: %s\n\n", target)
 
 	var changeLog []string
 	record := func(label, oldValue, newValue string) {
@@ -149,14 +170,14 @@ func RunWizard(deps Deps, in io.Reader, out io.Writer) (WizardResult, error) {
 
 	fmt.Fprintln(out)
 	if len(changeLog) == 0 {
-		fmt.Fprintf(out, "No changes; %s left untouched.\n", deps.GlobalPath)
+		fmt.Fprintf(out, "No changes; %s left untouched.\n", target)
 		return WizardResult{}, nil
 	}
 	fmt.Fprintln(out, "--- Summary ---")
 	for _, c := range changeLog {
 		fmt.Fprintf(out, "  %s\n", c)
 	}
-	write, err := s.yesNo(fmt.Sprintf("Write to %s?", deps.GlobalPath), true)
+	write, err := s.yesNo(fmt.Sprintf("Write to %s?", target), true)
 	if err != nil {
 		return WizardResult{}, err
 	}
@@ -165,11 +186,12 @@ func RunWizard(deps Deps, in io.Reader, out io.Writer) (WizardResult, error) {
 		return WizardResult{ChangeLog: changeLog}, nil
 	}
 
-	if err := saveDocument(deps.GlobalPath, doc, previous, deps.now()); err != nil {
+	backup, err := writeScoped(deps, paths, scope, doc, previous)
+	if err != nil {
 		return WizardResult{}, err
 	}
-	fmt.Fprintf(out, "Written: %s\n", deps.GlobalPath)
-	return WizardResult{Changed: true, ChangeLog: changeLog}, nil
+	fmt.Fprintf(out, "Written: %s\n", target)
+	return WizardResult{Changed: true, Backup: backup, ChangeLog: changeLog}, nil
 }
 
 // anyAlreadySet reports whether any of provider p's keys already holds

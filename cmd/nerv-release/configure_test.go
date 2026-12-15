@@ -111,11 +111,12 @@ func TestRunConfigure_Set_PersistsAndPrintsOldNew(t *testing.T) {
 	}
 }
 
-func TestRunConfigure_Set_RepoScopeKey_Refuses(t *testing.T) {
+// Configuration scopes S4: a scope: repo key may be saved globally (the
+// base of every initialized repository).
+func TestRunConfigure_Set_RepoScopeKey_SavedGlobally(t *testing.T) {
 	opts := fakeConfigureOptions(t, false, "")
 	var stdout, stderr bytes.Buffer
-	code := runConfigure([]string{"--set", "ssh-compose.environment=prod"}, &stdout, &stderr, opts)
-	if code == 0 {
-		t.Fatal("runConfigure() code = 0, want a refusal for a scope: repo key")
+	if code := runConfigure([]string{"--set", "ssh-compose.environment=prod"}, &stdout, &stderr, opts); code != 0 {
+		t.Fatalf("code %d, stderr %q", code, stderr.String())
 	}
 }

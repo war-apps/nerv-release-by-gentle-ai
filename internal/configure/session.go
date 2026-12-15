@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/war-apps/nerv-kit-by-gentle-ai/layered"
 )
 
 // maxInvalidAttempts bounds every re-prompt loop below at 3 attempts, so
@@ -131,4 +133,27 @@ func askTyped(s *session, label, typ, current string) (string, error) {
 		fmt.Fprintf(s.out, "Invalid input. Expected %s.\n", typ)
 	}
 	return current, nil
+}
+
+// scope asks where the wizard saves, global being the default: the
+// repository file is never offered, since the wizard sets personal keys
+// only. An invalid answer asks again, up to maxInvalidAttempts times, then
+// saves globally.
+func (s *session) scope() (layered.Layer, error) {
+	const prompt = "Save to: [g]lobal, [l]ocal (only me) [g]: "
+	for attempt := 0; attempt < maxInvalidAttempts; attempt++ {
+		fmt.Fprint(s.out, prompt)
+		line, eof := s.readLine()
+		if eof {
+			return "", ErrInputClosed
+		}
+		switch strings.ToLower(strings.TrimSpace(line)) {
+		case "", "g", "global":
+			return layered.Global, nil
+		case "l", "local":
+			return layered.Local, nil
+		}
+		fmt.Fprintln(s.out, "Invalid input. Allowed: [g]lobal, [l]ocal (only me).")
+	}
+	return layered.Global, nil
 }

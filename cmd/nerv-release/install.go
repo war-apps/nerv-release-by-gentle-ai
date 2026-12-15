@@ -170,7 +170,7 @@ func offerConfigure(home, installed string, noConfigure bool, stdout, stderr io.
 		return
 	}
 
-	runConfigureWizard(configureDeps(home), opts.Stdin, stdout, stderr)
+	runConfigureWizard(configureDeps(home), opts.Stdin, stdout, stderr, "")
 }
 
 // installedPluginVersion is the version of the release plugin an earlier
