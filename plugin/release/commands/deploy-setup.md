@@ -26,6 +26,9 @@ English.
 2. Run `git rev-parse --show-toplevel`; on failure, say deploy needs a git
    repository and stop.
 3. Read `.ai-workflow/release.yaml`.
+   - No `.ai-workflow/` folder (the repository is not initialized): offer
+     `nerv-release init` first (the repository's configuration overrides
+     the global one); on a no, stop.
    - No `release:` section: say deploy consumes release's artifacts and that
      `/release:setup` comes first; stop.
    - A `deploy:` key: show it and ask **edit it** (the default) or **start
@@ -62,8 +65,9 @@ repository needs:
   release).
 - **Targets.** A compose file with images and a host compose script, an old
   `pipeline.deploy` section, or Infisical deploy data: `ssh-compose`
-  (`release-ssh-compose`, needs `docker`, `ssh`, and `sshpass` or a key,
-  and the `infisical` CLI with `source: infisical`). The repository's own
+  (`release-ssh-compose`, needs `docker`, `ssh`, and `sshpass` or a key;
+  `source: infisical` also needs the optional `release-infisical` source
+  provider and the `infisical` CLI). The repository's own
   deploy scripts: `script` (`release-script`, needs `bash`).
 - **None.** When nothing deploys from nerv-release, the section may be left out
   altogether: `/release:ship` then stops at the local artifact.
@@ -99,9 +103,9 @@ Show the whole `deploy:` section as one YAML block:
   `message` goes here).
 
 `scope: user` keys (`ssh_auth`, `ssh_key_file`, `ssh_known_hosts`,
-`ssh_connect_timeout`, `infisical_project_id`,
-`infisical_domain`, `plink_path`, `allow_local`, `upgrade_source`,
-`upgrade_environments`) never go into the repository, nor do
+`ssh_connect_timeout`, `plink_path`, `allow_local`, `upgrade_source`,
+`upgrade_environments`, and the infisical provider's `project_id` and
+`domain`) never go into the repository, nor do
 `deploy.servers` and `deploy.instances` (the servers and instances of
 `source: config`, in the global `release.yaml` only):
 they belong in the user configuration under `deploy.providers.<provider>.`,
@@ -110,11 +114,19 @@ which `nerv-release configure` edits. List the ones the user still has to set.
 ## 4. Ask only what cannot be detected
 
 ONE question at a time, with a recommended default, then STOP and wait.
-Typical questions: the environments and their order, `source` (`config`, the default:
+Typical questions: the environments and their order, per `ssh-compose`
+target its `source` (`config`, the default:
 the instance `deploy.instances.<environment>.<app>` of the user's global
-`release.yaml`, named by the target's `environment` and `app`; `env`; or
-`infisical`, with its app path), the SSH port, whether to create a git
-host release. With `source: config`, when the global file has no such
+`release.yaml`, named by the target's `environment` and `app`; `env`; and
+`infisical` only when the Infisical source provider is active, that is
+`release-infisical@nerv-release` (shown as `infisical@nerv-release`
+below) is enabled in `~/.claude/settings.json`), then
+`infisical_app_path` (the application's Infisical folder, such as
+`/my-app`) only for `source: infisical`, the SSH port, whether to create a git
+host release. When the user wants Infisical and `infisical@nerv-release`
+is not enabled, say to run `nerv-release install --with-provider
+infisical` (then restart Claude Code) and offer `config` meanwhile. With
+`source: config`, when the global file has no such
 instance, show the `deploy.servers` and `deploy.instances` entries to add
 there (never in the repository).
 

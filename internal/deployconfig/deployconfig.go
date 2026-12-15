@@ -164,13 +164,19 @@ func Load(repoRoot string) (*Deploy, error) {
 // reported here: it falls through to parse, which reports whatever is
 // actually wrong with the deploy: block.
 func refusePersonalKeys(project *config.Document, personal workflowconfig.Personal) error {
-	keys, err := workflowconfig.ProjectPersonalKeys(project, personal)
-	if err != nil || len(keys) == 0 {
-		return nil
+	var msgs []string
+	if keys, err := workflowconfig.ProjectPersonalKeys(project, personal); err == nil {
+		for _, k := range keys {
+			msgs = append(msgs, workflowconfig.PersonalKeyMessage(k))
+		}
 	}
-	msgs := make([]string, len(keys))
-	for i, k := range keys {
-		msgs[i] = workflowconfig.PersonalKeyMessage(k)
+	for _, m := range workflowconfig.MovedUserKeys {
+		if _, found := project.Scalar(m.From); found {
+			msgs = append(msgs, fmt.Sprintf("%s moved to %s, a personal key of your global release.yaml (nerv-release configure)", m.From, m.To))
+		}
+	}
+	if len(msgs) == 0 {
+		return nil
 	}
 	return errors.New(strings.Join(msgs, "; "))
 }
@@ -180,19 +186,44 @@ func refusePersonalKeys(project *config.Document, personal workflowconfig.Person
 // (deploy.providers.<provider>.<key>, the same namespace
 // workflowconfig.Personal indexes), named by where it was actually
 // written (deploy.targets[i].config.<key>), as one error naming each.
+//
+// A key that moved to another provider (workflowconfig.MovedUserKeys,
+// such as ssh-compose's old infisical_project_id) is refused naming its
+// new personal place, and ssh-compose's infisical_app_path is refused on
+// a target whose source is not infisical (it would be dead
+// configuration).
 func refuseTargetPersonalKeys(d *Deploy, personal workflowconfig.Personal) error {
 	var msgs []string
 	for i, t := range d.Targets {
 		for _, key := range slices.Sorted(maps.Keys(t.Config)) {
-			if personal.Has("deploy.providers." + t.Provider + "." + key) {
-				msgs = append(msgs, workflowconfig.PersonalKeyMessage(fmt.Sprintf("deploy.targets[%d].config.%s", i, key)))
+			at := fmt.Sprintf("deploy.targets[%d].config.%s", i, key)
+			path := "deploy.providers." + t.Provider + "." + key
+			if to, moved := movedTo(path); moved {
+				msgs = append(msgs, fmt.Sprintf("%s moved to %s, a personal key of your global release.yaml (nerv-release configure)", at, to))
+				continue
 			}
+			if personal.Has(path) {
+				msgs = append(msgs, workflowconfig.PersonalKeyMessage(at))
+			}
+		}
+		if t.Provider == "ssh-compose" && t.Config["infisical_app_path"] != "" && t.Config["source"] != "infisical" {
+			msgs = append(msgs, fmt.Sprintf("deploy.targets[%d].config.infisical_app_path is only read by source infisical (set source: infisical or remove it)", i))
 		}
 	}
 	if len(msgs) == 0 {
 		return nil
 	}
 	return errors.New(strings.Join(msgs, "; "))
+}
+
+// movedTo is where the moved personal key path went.
+func movedTo(path string) (string, bool) {
+	for _, m := range workflowconfig.MovedUserKeys {
+		if m.From == path {
+			return m.To, true
+		}
+	}
+	return "", false
 }
 
 func parse(data []byte) (*Deploy, error) {

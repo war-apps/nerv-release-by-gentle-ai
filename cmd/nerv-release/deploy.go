@@ -9,6 +9,7 @@ import (
 	"io"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
@@ -164,6 +165,9 @@ func (d deployCmd) run(ctx context.Context) (deployrun.Report, error) {
 	if err != nil {
 		return deployrun.Report{}, err
 	}
+	if err := workflowconfig.RefuseMovedUserKeys(wc.User, wc.UserPath); err != nil {
+		return deployrun.Report{}, err
+	}
 	dir := d.dir
 	if !filepath.IsAbs(dir) {
 		cwd := d.cwd
@@ -190,10 +194,34 @@ func (d deployCmd) run(ctx context.Context) (deployrun.Report, error) {
 		return deployrun.Report{}, err
 	}
 	o.UserValue = userProviderValue(wc)
+	if err := requireInfisicalProject(cfg, d.targets, o.UserValue); err != nil {
+		return deployrun.Report{}, err
+	}
 	if !d.dryRun {
 		o.Confirm = d.confirm
 	}
 	return deployrun.Run(ctx, o)
+}
+
+// requireInfisicalProject refuses, before anything is written, a selected
+// ssh-compose target (every one when targets is empty) whose source is
+// infisical while deploy.providers.infisical.project_id is not set: the
+// release-infisical provider would only find out in the deploy step,
+// after the release was pushed.
+func requireInfisicalProject(cfg *deployconfig.Deploy, targets []string, value func(provider, key string) (string, bool)) error {
+	if id, _ := value("infisical", "project_id"); id != "" {
+		return nil
+	}
+	for _, t := range cfg.Targets {
+		if t.Provider != "ssh-compose" || t.Config["source"] != "infisical" {
+			continue
+		}
+		if len(targets) > 0 && !slices.Contains(targets, t.Name) {
+			continue
+		}
+		return refuse("target %s: source infisical needs deploy.providers.infisical.project_id: nerv-release configure --set infisical.project_id=<id>", t.Name)
+	}
+	return nil
 }
 
 // userProviderValue reads a deploy provider's config key from the user

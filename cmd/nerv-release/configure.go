@@ -9,7 +9,9 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/configure"
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/install"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/workflowconfig"
 )
 
@@ -27,7 +30,12 @@ provider with a scope: user key, asks whether to configure it, then
 prompts each key with its manifest prompt and current value or
 default, with a diff and a confirmation before writing); without a
 terminal, prints the current configuration and how to set a key (no
-prompts).
+prompts). When the optional infisical provider is active (nerv-release
+install --with-provider infisical), the wizard first asks the deploy
+data source of upgrade-check (config or infisical) and asks the
+infisical keys (deploy.providers.infisical.project_id and domain) only
+when infisical is chosen; --set infisical.<key>=<value> sets them even
+before the provider is active.
 
 --print            Print the global release.yaml: its config path,
                     every scope: user key's resolved value, and every
@@ -154,10 +162,15 @@ func printConfigure(deps configure.Deps, stdout, stderr io.Writer, asJSON bool) 
 }
 
 func configureDeps(home string) configure.Deps {
+	settingsPath := filepath.Join(home, ".claude", "settings.json")
 	return configure.Deps{
 		GlobalPath:   aiworkflow.UserConfigPath(home, runtime.GOOS, workflowconfig.Tool),
 		ExtensionsFS: nervrelease.ExtensionsFS(),
 		Now:          time.Now,
+		ActiveProviders: func() []string {
+			optional, _ := install.OptionalProviders(nervrelease.ProvidersFS())
+			return slices.DeleteFunc(optional, func(name string) bool { return !install.Enabled(settingsPath, name) })
+		},
 	}
 }
 

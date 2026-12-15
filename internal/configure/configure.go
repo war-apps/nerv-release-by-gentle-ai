@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -31,6 +32,20 @@ type Deps struct {
 	GlobalPath   string
 	ExtensionsFS fs.FS
 	Now          func() time.Time
+	// ActiveProviders lists the provider plugins enabled as
+	// <name>@nerv-release (such as release-infisical): an optional
+	// provider is printed and asked about only when active. nil: none.
+	ActiveProviders func() []string
+}
+
+// providers is Providers plus the optional providers ActiveProviders
+// lists.
+func (d Deps) providers() ([]*provider.Provider, error) {
+	var active []string
+	if d.ActiveProviders != nil {
+		active = d.ActiveProviders()
+	}
+	return listProviders(d.ExtensionsFS, func(dir string) bool { return slices.Contains(active, dir) })
 }
 
 func (d Deps) now() time.Time {
@@ -42,8 +57,15 @@ func (d Deps) now() time.Time {
 
 // Providers lists, sorted by name, every provider of fsys (typically
 // nervrelease.ExtensionsFS()), skipping the release extension itself
-// (it has no provider.yaml of its own).
+// (it has no provider.yaml of its own) and the optional providers (such
+// as infisical), which are listed only once active.
 func Providers(fsys fs.FS) ([]*provider.Provider, error) {
+	return listProviders(fsys, func(string) bool { return false })
+}
+
+// listProviders lists the providers of fsys, sorted by name: an optional
+// one only when withOptional accepts its folder.
+func listProviders(fsys fs.FS, withOptional func(dir string) bool) ([]*provider.Provider, error) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		return nil, fmt.Errorf("listing providers: %w", err)
@@ -59,6 +81,9 @@ func Providers(fsys fs.FS) ([]*provider.Provider, error) {
 		p, _, err := provider.LoadProvider(fsys, e.Name())
 		if err != nil {
 			return nil, err
+		}
+		if p.Optional() && !withOptional(e.Name()) {
+			continue
 		}
 		out = append(out, p)
 	}
@@ -112,7 +137,7 @@ type PrintOutput struct {
 // every scope: user key's resolved value (current, or its manifest
 // default when unset) and every known provider's config schema.
 func Print(deps Deps) (PrintOutput, error) {
-	providers, err := Providers(deps.ExtensionsFS)
+	providers, err := deps.providers()
 	if err != nil {
 		return PrintOutput{}, err
 	}
@@ -156,7 +181,9 @@ func Set(deps Deps, kv string) (SetResult, error) {
 		return SetResult{}, fmt.Errorf("invalid --set key %q: want <provider>.<key>", key)
 	}
 
-	providers, err := Providers(deps.ExtensionsFS)
+	// Every provider, an inactive optional one included: its keys can be
+	// set before it is activated (nerv-release install --with-provider).
+	providers, err := listProviders(deps.ExtensionsFS, func(string) bool { return true })
 	if err != nil {
 		return SetResult{}, err
 	}

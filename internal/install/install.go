@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/war-apps/nerv-kit-by-gentle-ai/claudeplugin"
@@ -44,15 +45,21 @@ type Deps struct {
 	MarketplaceDir string
 	// CoreFS is the release plugin's own tree (nervrelease.CoreFS()).
 	CoreFS fs.FS
-	// ExtensionsFS is the 6 provider plugins alone, with no "release"
+	// ExtensionsFS is the 7 provider plugins alone, with no "release"
 	// folder of its own (nervrelease.ProvidersFS()): release's
 	// extension.yaml declares providers: bundled, so every provider
-	// this tree ships is a candidate for the fresh-machine fallback
+	// this tree ships, the optional ones (release-infisical) excepted, is
+	// a candidate for the fresh-machine fallback
 	// (Result.BundledProviders).
 	ExtensionsFS fs.FS
 	Runner       runner.Runner
 	Now          time.Time
 	Stdout       io.Writer
+	// Activate are the optional providers (OptionalProviders) to enable;
+	// Deactivate the ones to disable. An optional provider in neither keeps
+	// its current state: enabled ones are refreshed, others stay off.
+	Activate   []string
+	Deactivate []string
 }
 
 // Result reports what Install did.
@@ -69,6 +76,10 @@ type Result struct {
 	// already @nerv-release): the fresh-machine fallback to everything
 	// release bundles today (R-S6).
 	BundledProviders []string
+	// ActivatedOptional and DeactivatedOptional list the optional
+	// providers Deps.Activate enabled and Deps.Deactivate disabled.
+	ActivatedOptional   []string
+	DeactivatedOptional []string
 }
 
 // Install materializes the nerv-release plugin bundle to
@@ -81,7 +92,9 @@ type Result struct {
 // or, when neither carries over anything at all (a fresh machine with no
 // release provider enabled anywhere), every provider ExtensionsFS ships
 // (release's extension.yaml declares providers: bundled: every provider
-// is installed with release, never asked). Only after a successful
+// is installed with release, never asked) except the optional ones
+// (OptionalProviders), which only Deps.Activate enables and
+// Deps.Deactivate disables. Only after a successful
 // install does it disable release@nerv and its 6 provider plugins, and
 // only then does it write Claude Code's settings.json: on any failure
 // the file is left byte-identical, and no other nerv plugin (nerv@nerv,
@@ -99,6 +112,10 @@ func Install(deps Deps) (Result, error) {
 	result.Materialized = materialized
 
 	providers, err := providerNames(deps.ExtensionsFS)
+	if err != nil {
+		return result, err
+	}
+	optional, err := OptionalProviders(deps.ExtensionsFS)
 	if err != nil {
 		return result, err
 	}
@@ -124,18 +141,38 @@ func Install(deps Deps) (Result, error) {
 	// refreshed too: this is what keeps `nerv-release upgrade` (which
 	// re-runs install with no flags) from silently leaving an enabled
 	// provider behind at its old installed version.
+	var deactivate []string
 	for _, id := range settings.MarketplacePlugins(MarketplaceName) {
+		if slices.ContainsFunc(deps.Deactivate, func(name string) bool { return id == name+"@"+MarketplaceName }) {
+			deactivate = append(deactivate, id)
+			continue
+		}
 		if settings.PluginEnabled(id) && !slices.Contains(ids, id) {
 			ids = append(ids, id)
 		}
 	}
 
-	if len(ids) == 1 {
-		// Fresh machine: no provider enabled anywhere. Fall back to
-		// every provider release bundles today.
+	// Fresh machine: no provider enabled anywhere (an optional provider
+	// alone does not count). Fall back to every provider release bundles
+	// today, the optional ones excepted.
+	fresh := !slices.ContainsFunc(ids[1:], func(id string) bool {
+		name, _, _ := strings.Cut(id, "@")
+		return !isOptional(optional, name)
+	})
+	if fresh {
 		for _, name := range providers {
+			if isOptional(optional, name) {
+				continue
+			}
 			ids = append(ids, name+"@"+MarketplaceName)
 			result.BundledProviders = append(result.BundledProviders, name)
+		}
+	}
+	for _, name := range deps.Activate {
+		id := name + "@" + MarketplaceName
+		if isOptional(optional, name) && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+			result.ActivatedOptional = append(result.ActivatedOptional, name)
 		}
 	}
 
@@ -146,6 +183,12 @@ func Install(deps Deps) (Result, error) {
 	settings.RegisterMarketplace(MarketplaceName, deps.MarketplaceDir)
 	for _, id := range ids {
 		settings.EnablePlugin(id)
+	}
+	for _, id := range deactivate {
+		if settings.RemovePlugin(id) {
+			name, _, _ := strings.Cut(id, "@")
+			result.DeactivatedOptional = append(result.DeactivatedOptional, name)
+		}
 	}
 
 	for _, legacy := range legacyPluginIDs(providers) {

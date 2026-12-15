@@ -70,7 +70,8 @@ the `--branch`, `--project` and `--version` given, and `<targets>` the
      `nerv-release upgrade-check plan <environment>/<app> --source <source>`
      (`environment` from the target's `config.environment`; `app` from its
      `config.app` with source config, or its `config.infisical_app_path`
-     without the leading `/` with source infisical) and show, per
+     without the leading `/` with source infisical, which needs the
+     optional `release-infisical` source provider) and show, per
      target: environment, app, container, server alias and host (or
      "local"), the version running now, the exact command, and the
      blue-green warning when there is one. The version it gets is the one

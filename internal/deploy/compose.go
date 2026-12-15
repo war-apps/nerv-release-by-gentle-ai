@@ -19,8 +19,11 @@ import (
 
 // ComposeDeps are the effects of the release-ssh-compose operations.
 type ComposeDeps struct {
-	// Proc runs infisical, ssh and sshpass.
+	// Proc runs ssh, sshpass and the source provider.
 	Proc proc.Runner
+	// Exe is the nerv-release executable, which runs a source provider
+	// (release-infisical) as `<Exe> provider <plugin> read`.
+	Exe string
 	// InventoryPath is the user's global release.yaml, whose
 	// deploy.servers and deploy.instances are source config's data.
 	InventoryPath string
@@ -29,7 +32,8 @@ type ComposeDeps struct {
 	Getenv func(string) string
 	// Home expands a leading ~/ in the key and known_hosts files.
 	Home string
-	// Env is the environment of infisical and ssh; nil means os.Environ.
+	// Env is the environment of the source provider and ssh; nil means
+	// os.Environ.
 	Env []string
 	// Output receives progress (stderr); the response goes to stdout.
 	Output io.Writer
@@ -142,14 +146,7 @@ func composeOp(ctx context.Context, op string, stdin io.Reader, deps ComposeDeps
 	if env == nil {
 		env = os.Environ()
 	}
-	var src Source = EnvSource{Getenv: deps.Getenv}
-	switch cfg.source {
-	case "infisical":
-		src = InfisicalSource{Proc: deps.Proc, ProjectID: cfg.infisical.ProjectID, AppPath: cfg.infisical.AppPath, Domain: cfg.infisical.Domain, Env: env}
-	case "config":
-		src = ConfigSource{Path: deps.InventoryPath, App: cfg.app, Getenv: deps.Getenv}
-	}
-	data, err := src.Read(ctx, cfg.environment)
+	data, err := newSource(cfg, deps, env).Read(ctx, cfg.environment)
 	if err != nil {
 		return fail("%v", err)
 	}
@@ -203,8 +200,9 @@ type composeSettings struct {
 	plink string
 	// allowLocal lets a target whose host is this machine run locally
 	// (the user's own opt-in: never decided by the deploy data alone).
-	allowLocal    bool
-	infisical     Infisical
+	allowLocal bool
+	// appPath is the application's Infisical folder (source infisical).
+	appPath       string
 	ssh           SSHConfig
 	verify        Verify
 	updateTimeout time.Duration
@@ -244,9 +242,9 @@ func composeConfig(c map[string]string, home string) (composeSettings, error) {
 	if s.source == "config" && s.app == "" {
 		add("config.app is required by source config (set source: env for the NERV_DEPLOY_* variables)")
 	}
-	s.infisical = Infisical{ProjectID: c["infisical_project_id"], AppPath: c["infisical_app_path"], Domain: c["infisical_domain"]}
-	if s.source == "infisical" && (s.infisical.ProjectID == "" || s.infisical.AppPath == "") {
-		add("config.infisical_project_id and config.infisical_app_path are required by source infisical")
+	s.appPath = c["infisical_app_path"]
+	if s.source == "infisical" && s.appPath == "" {
+		add("config.infisical_app_path is required by source infisical")
 	}
 	s.plink = c["plink_path"]
 	if v := c["allow_local"]; v != "" {
@@ -315,7 +313,6 @@ type Connection struct {
 	AllowLocal    bool
 	Verify        Verify
 	UpdateTimeout time.Duration
-	Infisical     Infisical
 }
 
 // ConnectionFromConfig checks the provider's connection keys in c (the
@@ -334,5 +331,19 @@ func ConnectionFromConfig(c map[string]string, home, goos string, env []string, 
 	}
 	ssh := SSH{Proc: p, Auth: cfg.ssh.Auth, KeyFile: cfg.ssh.KeyFile, KnownHosts: cfg.ssh.KnownHosts, Port: cfg.ssh.Port,
 		ConnectTimeout: cfg.ssh.ConnectTimeout, Env: env, GOOS: goos, Plink: cfg.plink}
-	return Connection{SSH: ssh, AllowLocal: cfg.allowLocal, Verify: cfg.verify, UpdateTimeout: cfg.updateTimeout, Infisical: cfg.infisical}, nil
+	return Connection{SSH: ssh, AllowLocal: cfg.allowLocal, Verify: cfg.verify, UpdateTimeout: cfg.updateTimeout}, nil
+}
+
+// newSource is the target's deploy data source: the release-infisical
+// source provider (source infisical; never gated on its activation, so
+// CI keeps deploying), the global inventory (source config) or the
+// NERV_DEPLOY_* variables (source env).
+func newSource(cfg composeSettings, deps ComposeDeps, env []string) Source {
+	switch cfg.source {
+	case "infisical":
+		return ProviderSource{Proc: deps.Proc, Exe: deps.Exe, Plugin: "release-infisical", AppPath: cfg.appPath, Env: env}
+	case "config":
+		return ConfigSource{Path: deps.InventoryPath, App: cfg.app, Getenv: deps.Getenv}
+	}
+	return EnvSource{Getenv: deps.Getenv}
 }

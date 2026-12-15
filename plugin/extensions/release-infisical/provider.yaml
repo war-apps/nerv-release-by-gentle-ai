@@ -1,0 +1,30 @@
+# Infisical source of the release extension (contract: the source slot of
+# plugin/release/extension.yaml): where a deploy target with
+# source: infisical, and nerv-release upgrade-check with upgrade_source:
+# infisical, read the deploy data. A native provider: read and listApps
+# run nerv-release's own hidden `nerv-release provider release-infisical
+# <operation>`, which reads update-deploy's single-folder layout with the
+# infisical CLI and the user's `infisical login` session
+# (--expand=true). Optional: nerv-release install offers it instead of
+# installing it with release.
+name: infisical
+extension: release
+slot: source
+contract_version: 1
+runtime: exec
+optional: true
+requires: [infisical]
+config:
+  - key: project_id
+    scope: user
+    type: string
+    prompt: The Infisical project id
+  - key: domain
+    scope: user
+    type: string
+    prompt: The Infisical URL (empty uses the CLI session's)
+operations:
+  read:
+    - argv: ["{nerv-release}", provider, release-infisical, read]
+  listApps:
+    - argv: ["{nerv-release}", provider, release-infisical, listApps]

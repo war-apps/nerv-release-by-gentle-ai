@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -10,8 +11,13 @@ import (
 
 func fakeInstallOptions(t *testing.T, terminal bool, answers string) options {
 	t.Helper()
+	home := t.TempDir()
+	// The global release.yaml is this test's own: never the process-wide
+	// isolated one other tests read.
+	t.Setenv("AppData", filepath.Join(home, "AppData", "Roaming"))
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
 	return options{
-		Home:       t.TempDir(),
+		Home:       home,
 		IsTerminal: func() bool { return terminal },
 		Stdin:      strings.NewReader(answers),
 		Runner:     &runnertest.FakeRunner{},
@@ -34,10 +40,11 @@ func TestRunInstall_FreshMachine_InstallsReleaseAndReportsRestart(t *testing.T) 
 }
 
 func TestRunInstall_Terminal_OffersConfigure_YesRunsWizard(t *testing.T) {
-	// "Run nerv-release configure now?" -> y, then "Configure
-	// ssh-compose?" -> n (the only provider with scope: user keys), so
-	// the wizard reaches its end with no change.
-	opts := fakeInstallOptions(t, true, "y\nn\n")
+	// "Activate the Infisical source provider?" -> no, "Run nerv-release
+	// configure now?" -> y, then "Configure ssh-compose?" -> n (the only
+	// provider with scope: user keys), so the wizard reaches its end with
+	// no change.
+	opts := fakeInstallOptions(t, true, "\ny\nn\n")
 	var stdout, stderr bytes.Buffer
 	code := runInstall(nil, &stdout, &stderr, opts)
 	if code != 0 {
@@ -49,7 +56,7 @@ func TestRunInstall_Terminal_OffersConfigure_YesRunsWizard(t *testing.T) {
 }
 
 func TestRunInstall_Terminal_OffersConfigure_NoSkipsWizard(t *testing.T) {
-	opts := fakeInstallOptions(t, true, "n\n")
+	opts := fakeInstallOptions(t, true, "\nn\n")
 	var stdout, stderr bytes.Buffer
 	code := runInstall(nil, &stdout, &stderr, opts)
 	if code != 0 {

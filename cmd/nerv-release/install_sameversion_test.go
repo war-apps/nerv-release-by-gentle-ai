@@ -27,7 +27,8 @@ func reinstall(t *testing.T, answers string) string {
 }
 
 func TestRunInstall_SameVersion_DefaultAnswer_KeepsConfiguration(t *testing.T) {
-	out := reinstall(t, "\n")
+	// The Infisical activation prompt -> no, then the same-version prompt.
+	out := reinstall(t, "\n\n")
 
 	if !strings.Contains(out, "nerv-release ") || !strings.Contains(out, sameVersionPrompt) {
 		t.Errorf("stdout = %q, want the same-version prompt", out)
@@ -41,8 +42,9 @@ func TestRunInstall_SameVersion_DefaultAnswer_KeepsConfiguration(t *testing.T) {
 }
 
 func TestRunInstall_SameVersion_Yes_RunsWizard(t *testing.T) {
-	// y, then "Configure ssh-compose?" -> n, so the wizard ends unchanged.
-	out := reinstall(t, "y\nn\n")
+	// Activation -> no, y, then "Configure ssh-compose?" -> n, so the
+	// wizard ends unchanged.
+	out := reinstall(t, "\ny\nn\n")
 
 	if !strings.Contains(out, sameVersionPrompt) {
 		t.Errorf("stdout = %q, want the same-version prompt", out)
@@ -53,7 +55,7 @@ func TestRunInstall_SameVersion_Yes_RunsWizard(t *testing.T) {
 }
 
 func TestRunInstall_FirstInstall_KeepsRegularOffer(t *testing.T) {
-	opts := fakeInstallOptions(t, true, "n\n")
+	opts := fakeInstallOptions(t, true, "\nn\n")
 	var stdout, stderr bytes.Buffer
 	if code := runInstall(nil, &stdout, &stderr, opts); code != 0 {
 		t.Fatalf("code = %d, stderr = %q", code, stderr.String())

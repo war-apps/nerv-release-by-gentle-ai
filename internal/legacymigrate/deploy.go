@@ -41,9 +41,7 @@ type deployTranslation struct {
 // pipeline.deploy) to its release-ssh-compose config key.
 var oldDeploySource = []struct{ from, to string }{
 	{"source", "source"},
-	{"infisical.project_id", "infisical_project_id"},
 	{"infisical.app_path", "infisical_app_path"},
-	{"infisical.domain", "infisical_domain"},
 	{"update_timeout", "update_timeout"},
 	{"ssh.auth", "ssh_auth"},
 	{"ssh.key_file", "ssh_key_file"},
@@ -53,6 +51,14 @@ var oldDeploySource = []struct{ from, to string }{
 	{"verify.healthy", "verify_healthy"},
 	{"verify.version_label", "version_label"},
 	{"verify.timeout", "verify_timeout"},
+}
+
+// oldInfisicalPersonal maps the 4.2.0 pipeline.deploy Infisical keys that
+// are personal now to their release-infisical key: never written to a
+// repository, dropped with the command that sets them.
+var oldInfisicalPersonal = []struct{ from, to string }{
+	{"infisical.project_id", "project_id"},
+	{"infisical.domain", "domain"},
 }
 
 // sshComposeManifest is the release-ssh-compose provider's manifest.
@@ -134,6 +140,14 @@ func translatePipeline(p *Plan, data []byte, fsys fs.FS) (*deployTranslation, er
 		p.warn("pipeline.deploy: %s (%s) is a personal setting (scope user) and was dropped: a repository never sets your personal settings; if you trust this repository, set it yourself: nerv-release configure --set %s",
 			key, shared[key], shellQuote(sshComposeProvider+"."+key+"="+shared[key]))
 		delete(shared, key)
+	}
+	for _, k := range oldInfisicalPersonal {
+		n := value(value(dep, "infisical"), strings.TrimPrefix(k.from, "infisical."))
+		if n == nil || n.Kind != yaml.ScalarNode || n.Value == "" {
+			continue
+		}
+		p.warn("pipeline.deploy: %s (%s) is a personal setting (scope user) and was dropped: a repository never sets your personal settings; if you trust this repository, set it yourself: nerv-release configure --set %s",
+			k.from, n.Value, shellQuote("infisical."+k.to+"="+n.Value))
 	}
 	envs := oldEnvironments
 	if e := value(dep, "environments"); e != nil && e.Kind == yaml.SequenceNode {

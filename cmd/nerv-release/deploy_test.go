@@ -108,7 +108,7 @@ func TestRunProvider_DeploySSHComposeAnswersJSON(t *testing.T) {
 	opts := testOptions(t.TempDir())
 	// nerv-release deploy sends the config with the manifest's defaults applied.
 	opts.Stdin = strings.NewReader(`{"operation":"preflight","config":{"environment":"staging","ssh_auth":"password","source":"infisical",` +
-		`"infisical_project_id":"p","infisical_app_path":"/a","ssh_known_hosts":"~/.ssh/known_hosts","ssh_port":"22","ssh_connect_timeout":"10s",` +
+		`"infisical_app_path":"/a","ssh_known_hosts":"~/.ssh/known_hosts","ssh_port":"22","ssh_connect_timeout":"10s",` +
 		`"update_timeout":"15m","verify_healthy":"true","version_label":"org.opencontainers.image.version","verify_timeout":"120s"}}`)
 	var stdout, stderr bytes.Buffer
 	// On Windows, ssh_auth password runs through plink (checked at
@@ -132,7 +132,7 @@ func TestRunProvider_DeploySSHComposeAnswersJSON(t *testing.T) {
 func TestRunProvider_RefusesAnUnknownProvider(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"provider", "release-github", "createRelease"}, &stdout, &stderr, testOptions(t.TempDir())); code != 2 ||
-		!strings.Contains(stderr.String(), `"release-github" is not a native provider (release-bash, release-conventional-commits, release-docker-compose, release-script, release-ssh-compose)`) {
+		!strings.Contains(stderr.String(), `"release-github" is not a native provider (release-bash, release-conventional-commits, release-docker-compose, release-infisical, release-script, release-ssh-compose)`) {
 		t.Errorf("exit %d, stderr %s", code, stderr.String())
 	}
 	stderr.Reset()

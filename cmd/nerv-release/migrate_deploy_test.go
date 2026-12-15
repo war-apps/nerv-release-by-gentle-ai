@@ -68,8 +68,8 @@ func TestMigrate_PipelineBecomesTargetsAndHost(t *testing.T) {
 // release-ssh-compose settings: each one dropped, never moved, with the
 // command that sets it.
 var personalKeyWarnings = []string{
-	"pipeline.deploy: infisical_project_id (p-1) is a personal setting (scope user) and was dropped: a repository never sets your personal settings; if you trust this repository, set it yourself: nerv-release configure --set ssh-compose.infisical_project_id=p-1",
-	"pipeline.deploy: infisical_domain (https://infisical.acme) is a personal setting (scope user) and was dropped: a repository never sets your personal settings; if you trust this repository, set it yourself: nerv-release configure --set ssh-compose.infisical_domain=https://infisical.acme",
+	"pipeline.deploy: infisical.project_id (p-1) is a personal setting (scope user) and was dropped: a repository never sets your personal settings; if you trust this repository, set it yourself: nerv-release configure --set infisical.project_id=p-1",
+	"pipeline.deploy: infisical.domain (https://infisical.acme) is a personal setting (scope user) and was dropped: a repository never sets your personal settings; if you trust this repository, set it yourself: nerv-release configure --set infisical.domain=https://infisical.acme",
 	"pipeline.deploy: ssh_auth (key) is a personal setting (scope user) and was dropped: a repository never sets your personal settings; if you trust this repository, set it yourself: nerv-release configure --set ssh-compose.ssh_auth=key",
 	"pipeline.deploy: ssh_key_file (~/.ssh/id_deploy) is a personal setting (scope user) and was dropped: a repository never sets your personal settings; if you trust this repository, set it yourself: nerv-release configure --set 'ssh-compose.ssh_key_file=~/.ssh/id_deploy'",
 }

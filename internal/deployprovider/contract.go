@@ -33,10 +33,13 @@ const Extension = "release"
 const (
 	SlotHost   = "host"
 	SlotTarget = "target"
+	// SlotSource is where a target or upgrade-check reads the deploy data
+	// when it is not one of the built-in sources (config, env).
+	SlotSource = "source"
 )
 
 // Slots are the deploy slots.
-var Slots = []string{SlotHost, SlotTarget}
+var Slots = []string{SlotHost, SlotTarget, SlotSource}
 
 // The operations.
 const (
@@ -46,6 +49,8 @@ const (
 	OpPublish       = "publish"
 	OpDeploy        = "deploy"
 	OpVerify        = "verify"
+	OpRead          = "read"
+	OpListApps      = "listApps"
 )
 
 // Operations maps each slot to its operations, in the order deploy runs
@@ -54,6 +59,7 @@ const (
 var Operations = map[string][]string{
 	SlotHost:   {OpReleaseExists, OpCreateRelease},
 	SlotTarget: {OpPreflight, OpPublish, OpDeploy, OpVerify},
+	SlotSource: {OpRead, OpListApps},
 }
 
 // NotImplemented declares an optional operation the provider does not
