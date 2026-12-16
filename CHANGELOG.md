@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-16
+
 ### Added
 
 - Configuration scopes: `release.yaml` resolves key by key from the local
@@ -24,6 +26,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repository's `release.yaml` (copying each to `release.local.yaml` only
   on a yes at a terminal); `--user` also folds the global `defaults:`
   block into the top level; `--json` reports whether anything is pending.
+- `nerv-release migrate --skip-personal` leaves the repository's personal
+  keys where they are; nerv migrate passes it when it hands its old
+  release and deploy sections over, then offers the personal keys on a
+  terminal.
 
 ### Changed
 
@@ -33,11 +39,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`Migrate <path> now? [y/N]`). `nerv-release upgrade` makes the same
   offer after upgrading, and a global file the offer cannot read is a
   warning, never a failed install.
-
-- `nerv-release migrate --skip-personal` leaves the repository's personal
-  keys where they are; nerv migrate passes it when it runs nerv-release
-  migrate with no terminal.
-
 - A personal key (`scope: user` provider keys, `deploy.servers`,
   `deploy.instances`) set in the repository file is now ignored with a
   warning instead of refusing the configuration; it is read from the
