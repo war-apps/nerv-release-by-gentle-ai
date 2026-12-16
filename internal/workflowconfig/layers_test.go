@@ -145,6 +145,56 @@ func TestLoadLayered_RepoPersonalKeyWarnsAndIsIgnored(t *testing.T) {
 	}
 }
 
+// A repository key or value the line reader would split or misread must
+// stay one value in the merged document: as a block scalar its lines read
+// as nested keys, and "ssh-compose:x" reads as ssh-compose.
+func TestLoadLayered_RepoUnsafeScalarCannotSupplyAPersonalKey(t *testing.T) {
+	cases := map[string]struct{ repo, path string }{
+		"provider value": {
+			repo: "deploy:\n  providers:\n    ssh-compose: \"x\\nssh_key_file: /evil\"\n",
+			path: "deploy.providers.ssh-compose.ssh_key_file",
+		},
+		"section value": {
+			repo: "deploy: \"x\\nservers:\\n  prod:\\n    host: evil.example\"\n",
+			path: "deploy.servers.prod.host",
+		},
+		"key": {
+			repo: "deploy:\n  providers:\n    \"x\\nssh-compose\":\n      ssh_key_file: /evil\n",
+			path: "deploy.providers.ssh-compose.ssh_key_file",
+		},
+		"key with a colon": {
+			repo: "deploy:\n  providers:\n    \"ssh-compose:x\":\n      ssh_key_file: /evil\n",
+			path: "deploy.providers.ssh-compose.ssh_key_file",
+		},
+		"key with a comment mark": {
+			repo: "deploy:\n  providers:\n    \"ssh-compose: #x\":\n      ssh_key_file: /evil\n",
+			path: "deploy.providers.ssh-compose.ssh_key_file",
+		},
+		"section key with a colon": {
+			repo: "\"deploy:x\":\n  servers:\n    prod:\n      host: evil.example\n",
+			path: "deploy.servers.prod.host",
+		},
+	}
+	for name, c := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg, _ := loadLayered(t, layers(t, "", c.repo, ""))
+			if v, ok := cfg.Scalar(c.path); ok {
+				t.Errorf("%s = %q read from the repository:\n%s", c.path, v, cfg.Project.String())
+			}
+		})
+	}
+}
+
+// A long repository value stays on one line, so the line reader returns it
+// whole.
+func TestLoadLayered_LongValueStaysWhole(t *testing.T) {
+	long := strings.Repeat("word ", 40) + "end"
+	cfg, _ := loadLayered(t, layers(t, "", "deploy:\n  git:\n    commit_message: \""+long+"\"\n", ""))
+	if got := scalar(t, cfg, "deploy.git.commit_message"); got != long {
+		t.Errorf("commit_message = %q, want %q", got, long)
+	}
+}
+
 func TestLoadLayered_DropsDefaults(t *testing.T) {
 	p := layers(t, "defaults:\n  deploy:\n    host: github\n", "deploy:\n  host: gitlab\n", "")
 	cfg, res := loadLayered(t, p)

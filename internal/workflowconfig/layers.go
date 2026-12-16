@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
@@ -141,14 +142,10 @@ func LoadLayered(p layered.Paths, personal Personal, targetUserKeys []string) (C
 	}
 	text := ""
 	if len(res.Values) > 0 {
-		// Two-space indentation: config.Document reads nested keys by it.
-		var buf bytes.Buffer
-		enc := yaml.NewEncoder(&buf)
-		enc.SetIndent(2)
-		if err := enc.Encode(res.Values); err != nil {
+		var err error
+		if text, err = renderOneLinePerValue(res.Values); err != nil {
 			return Config{}, layered.Resolved{}, err
 		}
-		text = buf.String()
 	}
 	merged := config.Parse(text)
 	exists := p.Repo != "" && Initialized(p.Root)
@@ -169,8 +166,47 @@ func LoadLayered(p layered.Paths, personal Personal, targetUserKeys []string) (C
 	return cfg, res, nil
 }
 
-// checkLocalNotSymlink refuses a local file, or its .ai-workflow
-// directory, that is a symlink: a repository could point it anywhere.
+// renderOneLinePerValue renders the merged values for config.Document,
+// which reads nested keys by two-space indentation, line by line, and
+// takes "<key>:" at the start of a line as the key. Every value holding a
+// line break, and every key that is not a plain name, is written
+// double-quoted: as a block scalar a value's lines would read as nested
+// keys, and a key such as "ssh-compose:x" would read as ssh-compose, so a
+// repository could supply a personal key.
+func renderOneLinePerValue(values map[string]any) (string, error) {
+	var node yaml.Node
+	if err := node.Encode(values); err != nil {
+		return "", err
+	}
+	quoteUnsafeScalars(&node)
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(&node); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
+}
+
+// plainKeyRe is a key config.Document reads back as itself.
+var plainKeyRe = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]*$`)
+
+func quoteUnsafeScalars(n *yaml.Node) {
+	if n.Kind == yaml.ScalarNode && strings.ContainsAny(n.Value, "\n\r\u0085  ") {
+		n.Style = yaml.DoubleQuotedStyle
+	}
+	if n.Kind == yaml.MappingNode {
+		for i := 0; i < len(n.Content); i += 2 {
+			if key := n.Content[i]; key.Kind == yaml.ScalarNode && !plainKeyRe.MatchString(key.Value) {
+				key.Style = yaml.DoubleQuotedStyle
+			}
+		}
+	}
+	for _, child := range n.Content {
+		quoteUnsafeScalars(child)
+	}
+}
+
 // repoSections are the top-level sections the repository file itself
 // declares: the shared statement of what this repository uses. A section
 // only the global or local file sets (personal keys, the inventory, a
@@ -194,6 +230,8 @@ func repoSections(repo string, exists bool) (map[string]bool, error) {
 	return sections, nil
 }
 
+// checkLocalNotSymlink refuses a local file, or its .ai-workflow
+// directory, that is a symlink: a repository could point it anywhere.
 func checkLocalNotSymlink(local string) error {
 	for _, path := range []string{filepath.Dir(local), local} {
 		if err := config.CheckFileNotSymlink(path); err != nil {
