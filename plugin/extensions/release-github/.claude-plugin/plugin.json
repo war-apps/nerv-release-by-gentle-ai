@@ -1,6 +1,6 @@
 {
   "name": "release-github",
-  "version": "2.2.0",
+  "version": "3.0.0",
   "description": "GitHub git host for nerv-release deploy: creates the GitHub release of a deployed tag with the gh CLI; installed with nerv-release install",
   "author": { "name": "Walter Rodriguez" }
 }
