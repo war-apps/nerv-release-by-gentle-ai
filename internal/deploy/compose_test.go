@@ -125,7 +125,7 @@ func TestRunComposeOp_PreflightAnswersTheToolsOrRefuses(t *testing.T) {
 		message  string
 	}{
 		{"password auth needs sshpass", nil, 0, []string{"sshpass"}, ""},
-		{"source infisical needs the CLI", map[string]string{"ssh_auth": "key", "ssh_key_file": "~/.ssh/id", "source": "infisical", "infisical_project_id": "p", "infisical_app_path": "/app"}, 0, []string{"infisical"}, ""},
+		{"source infisical needs the CLI", map[string]string{"ssh_auth": "key", "ssh_key_file": "~/.ssh/id", "source": "infisical", "infisical_app_path": "/app"}, 0, []string{"infisical"}, ""},
 		{"key auth needs a key file", map[string]string{"ssh_auth": "key"}, 1, nil, "config.ssh_key_file is required by ssh_auth key"},
 		{"the environment is required", map[string]string{"environment": ""}, 1, nil, "config.environment is required"},
 	}
@@ -174,6 +174,29 @@ func TestRunComposeOp_SourceConfigReadsTheInventory(t *testing.T) {
 	}
 	if strings.Contains(out.String()+errOut.String(), "s3cr3t") {
 		t.Error("the password was printed")
+	}
+}
+
+// Configuration scopes: when deps carry an inventory loader (the resolved
+// layers, the local file included), source config reads it instead of the
+// global file.
+func TestRunComposeOp_SourceConfigReadsTheLoadedInventory(t *testing.T) {
+	inv, err := ParseInventory([]byte("deploy:\n  servers:\n    srv_01:\n      host: 10.0.0.1\n      user: deploy\n      password_env: SRV_PASS\n" +
+		"      compose_path: /srv/apps\n      compose_script: ./manage.sh\n  instances:\n    staging:\n      api:\n" +
+		"        server: srv_01\n        container: api\n        variant: beta\n        version: 1.4.0\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &host{statuses: []string{"Up 40 seconds (healthy)"}, label: "1.4.0"}
+	f := &fakeProc{answer: h.answer}
+	var out, errOut bytes.Buffer
+	code := RunComposeOp(context.Background(), "deploy", strings.NewReader(requestFor("deploy", map[string]string{"source": "config", "app": "api"})), &out, ComposeDeps{
+		Proc: f, Getenv: func(k string) string { return map[string]string{"SRV_PASS": "s3cr3t"}[k] }, Home: "/home/u", Output: &errOut, GOOS: "linux",
+		InventoryPath: filepath.Join(t.TempDir(), "missing.yaml"), Inventory: func() (Inventory, error) { return inv, nil },
+		Sleep: func(context.Context, time.Duration) error { return nil },
+	})
+	if code != 0 || len(h.updates) != 1 {
+		t.Fatalf("code %d, out %s, err %s, updates %v", code, out.String(), errOut.String(), h.updates)
 	}
 }
 

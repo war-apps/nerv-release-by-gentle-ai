@@ -13,12 +13,15 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/war-apps/nerv-kit-by-gentle-ai/atomicfile"
+	"github.com/war-apps/nerv-kit-by-gentle-ai/layered"
+	"github.com/war-apps/nerv-kit-by-gentle-ai/runner"
+
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/config"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/provider"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/workflowconfig"
@@ -31,6 +34,31 @@ type Deps struct {
 	GlobalPath   string
 	ExtensionsFS fs.FS
 	Now          func() time.Time
+	// ActiveProviders lists the provider plugins enabled as
+	// <name>@nerv-release (such as release-infisical): an optional
+	// provider is printed and asked about only when active. nil: none.
+	ActiveProviders func() []string
+	// Runner runs git for a local save (layered.EnsureIgnored).
+	Runner runner.Runner
+	// Paths are the layers configure saves to; empty means the global
+	// file (GlobalPath) only.
+	Paths layered.Paths
+	// Scope is where the wizard saves (--scope); empty means global, or
+	// the answer to the scope question when AskScope is set.
+	Scope layered.Layer
+	// AskScope makes the wizard ask where to save in an initialized
+	// repository (a real terminal; never --answers nor install).
+	AskScope bool
+}
+
+// providers is Providers plus the optional providers ActiveProviders
+// lists.
+func (d Deps) providers() ([]*provider.Provider, error) {
+	var active []string
+	if d.ActiveProviders != nil {
+		active = d.ActiveProviders()
+	}
+	return listProviders(d.ExtensionsFS, func(dir string) bool { return slices.Contains(active, dir) })
 }
 
 func (d Deps) now() time.Time {
@@ -42,8 +70,15 @@ func (d Deps) now() time.Time {
 
 // Providers lists, sorted by name, every provider of fsys (typically
 // nervrelease.ExtensionsFS()), skipping the release extension itself
-// (it has no provider.yaml of its own).
+// (it has no provider.yaml of its own) and the optional providers (such
+// as infisical), which are listed only once active.
 func Providers(fsys fs.FS) ([]*provider.Provider, error) {
+	return listProviders(fsys, func(string) bool { return false })
+}
+
+// listProviders lists the providers of fsys, sorted by name: an optional
+// one only when withOptional accepts its folder.
+func listProviders(fsys fs.FS, withOptional func(dir string) bool) ([]*provider.Provider, error) {
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
 		return nil, fmt.Errorf("listing providers: %w", err)
@@ -59,6 +94,9 @@ func Providers(fsys fs.FS) ([]*provider.Provider, error) {
 		p, _, err := provider.LoadProvider(fsys, e.Name())
 		if err != nil {
 			return nil, err
+		}
+		if p.Optional() && !withOptional(e.Name()) {
+			continue
 		}
 		out = append(out, p)
 	}
@@ -112,7 +150,7 @@ type PrintOutput struct {
 // every scope: user key's resolved value (current, or its manifest
 // default when unset) and every known provider's config schema.
 func Print(deps Deps) (PrintOutput, error) {
-	providers, err := Providers(deps.ExtensionsFS)
+	providers, err := deps.providers()
 	if err != nil {
 		return PrintOutput{}, err
 	}
@@ -143,10 +181,17 @@ type SetResult struct {
 	New string
 }
 
-// Set parses "<provider>.<key>=value", validates it against the
-// provider's own manifest (the key must exist and be scope: user), and
-// persists it to the global release.yaml.
+// Set is SetScoped to the global release.yaml.
 func Set(deps Deps, kv string) (SetResult, error) {
+	return SetScoped(deps, deps.paths(), layered.Global, kv)
+}
+
+// SetScoped parses "<provider>.<key>=value", validates it against the
+// provider's own manifest (the key must exist; its value must fit its
+// type), and writes it under <section>.providers.<provider>.<key> to the
+// file of scope (see saveItems): a personal (scope: user) key to the
+// global or local file only, a scope: repo key to any of the three.
+func SetScoped(deps Deps, paths layered.Paths, scope layered.Layer, kv string) (SetResult, error) {
 	key, value, ok := strings.Cut(kv, "=")
 	if !ok {
 		return SetResult{}, fmt.Errorf("invalid --set %q: want key=value", kv)
@@ -156,7 +201,9 @@ func Set(deps Deps, kv string) (SetResult, error) {
 		return SetResult{}, fmt.Errorf("invalid --set key %q: want <provider>.<key>", key)
 	}
 
-	providers, err := Providers(deps.ExtensionsFS)
+	// Every provider, an inactive optional one included: its keys can be
+	// set before it is activated (nerv-release install --with-provider).
+	providers, err := listProviders(deps.ExtensionsFS, func(string) bool { return true })
 	if err != nil {
 		return SetResult{}, err
 	}
@@ -168,25 +215,19 @@ func Set(deps Deps, kv string) (SetResult, error) {
 	if !ok {
 		return SetResult{}, fmt.Errorf("provider %s has no config key %q", providerName, configKey)
 	}
-	if ck.Scope != "user" {
-		return SetResult{}, fmt.Errorf("%s.%s is a scope: repo key; it belongs in the repository's release.yaml (nerv-release init or /release:setup), not the global configuration", providerName, configKey)
-	}
 	if !provider.ValidValue(ck.Type, value) {
 		return SetResult{}, fmt.Errorf("%s.%s: %q is not a valid %s", providerName, configKey, value, ck.Type)
 	}
-
-	doc, previous, err := loadDocument(deps.GlobalPath)
+	personal := ck.Scope == "user"
+	if !personal && workflowconfig.SectionOf(p.Slot) == "deploy" {
+		return SetResult{}, fmt.Errorf("%s.%s is a target setting: set it in deploy.targets[].config (/release:deploy-setup); deploy.providers holds personal keys only", providerName, configKey)
+	}
+	item := setItem{key: key, path: userKeyPath(p, configKey), value: value, personal: personal}
+	results, err := saveItems(deps, paths, scope, []setItem{item})
 	if err != nil {
 		return SetResult{}, err
 	}
-	path := userKeyPath(p, configKey)
-	old, _ := doc.Scalar(path)
-	doc.SetScalar(path, value)
-
-	if err := saveDocument(deps.GlobalPath, doc, previous, deps.now()); err != nil {
-		return SetResult{}, err
-	}
-	return SetResult{Key: key, Old: old, New: value}, nil
+	return results[0], nil
 }
 
 func findProvider(providers []*provider.Provider, name string) *provider.Provider {
@@ -210,22 +251,6 @@ func loadDocument(path string) (*config.Document, []byte, error) {
 		return nil, nil, err
 	}
 	return config.Parse(string(data)), data, nil
-}
-
-// saveDocument writes doc to path when its rendered bytes differ from
-// previous (a no-op, no write and no backup, when they are identical),
-// backing up any existing file first.
-func saveDocument(path string, doc *config.Document, previous []byte, now time.Time) error {
-	newBytes := []byte(doc.String())
-	if previous != nil && string(newBytes) == string(previous) {
-		return nil
-	}
-	if previous == nil {
-		// A brand-new file: nothing to back up.
-		return atomicfile.Write(path, newBytes, 0o644)
-	}
-	_, err := atomicfile.Save(path, newBytes, atomicfile.Options{Now: now, BackupSuffix: "bak-configure-"})
-	return err
 }
 
 // typedConfigValue converts value to typ's Go representation

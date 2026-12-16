@@ -1,6 +1,6 @@
 // Package nervrelease embeds the nerv-release plugin tree: the release
 // plugin itself (plugin/release, the extension's manifest, its commands,
-// agents and skills) and its 6 provider plugins (plugin/extensions,
+// agents and skills) and its 7 provider plugins (plugin/extensions,
 // release-bash, release-conventional-commits, release-docker-compose,
 // release-github, release-script and release-ssh-compose).
 //
@@ -48,7 +48,7 @@ func CoreFS() fs.FS {
 	return sub
 }
 
-// rawExtensionsFS is the tree of the 6 provider plugins this build ships,
+// rawExtensionsFS is the tree of the 7 provider plugins this build ships,
 // one top-level folder each (release-bash, release-conventional-commits,
 // release-docker-compose, release-github, release-script,
 // release-ssh-compose), with no "release" folder of its own: the shape
@@ -62,7 +62,7 @@ func rawExtensionsFS() fs.FS {
 	return sub
 }
 
-// ProvidersFS returns the 6 provider plugins alone, with no "release"
+// ProvidersFS returns the 7 provider plugins alone, with no "release"
 // folder of its own: the shape claudeplugin.MaterializeBundle wants for
 // its own extensions argument (nerv-release install, U6: the release
 // extension itself is materialized through CoreFS as the marketplace's

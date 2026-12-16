@@ -44,9 +44,10 @@ comments) is in English.
 4. Read the user's global `release.yaml` (the path `nerv-release configure --print --json` reports
    as `config_path`). Its `defaults.release`, when present, has the shape
    of `release:` and is the user's seed for new sections: it never applies
-   at run time. Its other `release:` keys, if any, no longer apply either
-   (`nerv migrate --user` moves them under `defaults.release`). Hold the
-   seed for step 5 below.
+   at run time. Its other `release:` keys are the base of every
+   initialized repository: run `nerv-release config show --json` to see
+   the merged section, each key's source (`sources`) and the `warnings`.
+   Hold the seed for step 5 below.
 
 Only the `release:` block is added (at the end of the file, after one blank
 line) or replaced (from the `release:` line up to the next line that starts at
@@ -209,9 +210,29 @@ branch names or prerelease ids the import warned about.
 After the answers, show the final section in full and ask once whether to
 write it. Write only on an explicit yes.
 
+**Where to save.** `release.yaml` resolves from three layers, highest
+first: the local `.ai-workflow/release.local.yaml` (only this user; git
+ignores it through `.ai-workflow/*.local.yaml*`), the repository's
+`.ai-workflow/release.yaml` (shared through git) and the user's global
+`release.yaml` (the base of every initialized repository). Before writing,
+ask ONE question, then STOP and wait:
+"Save to: [g]lobal, [r]epository (shared), [l]ocal (only me) [r]". The repository is the default for this
+section. Personal keys (`scope: user` provider keys, `deploy.servers`,
+`deploy.instances`) are never offered the repository: they go to the local
+or the global file. Write the block into the chosen file with the same
+block rule; a local file is created holding only the block. Before
+writing a local file, check `git check-ignore -q
+.ai-workflow/release.local.yaml`; when it is not ignored, add the line
+`.ai-workflow/*.local.yaml*` to the repository's `.gitignore` first.
+
 ## 7. Write and validate
 
-1. Write the section into `.ai-workflow/release.yaml` as described in step 1.
+1. Write the section into the chosen file (`.ai-workflow/release.yaml` by
+   default) as described in step 1. Then run `nerv-release config show --json` and check that every key just
+   written resolves from the chosen layer (its `sources` entry is `global`,
+   `repo` or `local`) and that `warnings` is empty; a warning names a personal
+   key the repository sets, which was ignored: move it with `nerv-release
+   migrate` or to the local file.
 2. Run `nerv-release version next --offline --json`, and in a monorepo also with
    `--project <name>` per project.
 3. **Exit 1 with a configuration error**: show the path-qualified lines as

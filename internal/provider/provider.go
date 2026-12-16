@@ -175,6 +175,17 @@ func (p *Provider) DecodeField(name string, v any) error {
 	return nil
 }
 
+// Optional reports whether the provider is optional (its owning
+// extension's provider_fields optional: true): not installed with the
+// extension but offered, and listed by configure only once active.
+func (p *Provider) Optional() bool {
+	var optional bool
+	if err := p.DecodeField("optional", &optional); err != nil {
+		return false
+	}
+	return optional
+}
+
 // ParseProvider decodes a provider.yaml and checks what does not depend on
 // its extension. Unknown common fields are errors; any other top-level
 // field is kept in Fields for CheckAgainst to accept or refuse.

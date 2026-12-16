@@ -7,6 +7,17 @@ behind `nerv-release version next`, `nerv-release build`,
 section (version engine, build providers, projects, version files, stage
 environment) and the `deploy:` section (git host, targets, git).
 
+The configuration resolves key by key from three files, highest first:
+the local `.ai-workflow/release.local.yaml` (one user's own; git ignores
+`.ai-workflow/*.local.yaml*`), the repository's `.ai-workflow/release.yaml`
+and the user's global `release.yaml`, the base of every initialized
+repository. Personal keys (`scope: user` provider keys, inside
+`deploy.targets[].config` too, and `deploy.servers` / `deploy.instances`)
+come from the local and global files only; one the repository sets is
+ignored with a warning. `nerv-release config show --json` prints the
+merged values, each key's source and the warnings; `nerv-release configure
+--set <provider>.<key>=<value> --scope global|repo|local` saves one key.
+
 The version engine is native: it gives the version, the tag, the release
 notes and the CHANGELOG section that semantic-release with the
 `conventionalcommits` preset gives, without semantic-release, node or npm.
@@ -113,7 +124,7 @@ project and proposes them.
 
 ## Migrate
 
-`nerv-release migrate [--cwd <dir>] [--user] [--dry-run]` converts the
+`nerv-release migrate [--cwd <dir>] [--user] [--dry-run] [--json] [--skip-personal]` converts the
 legacy sections nerv moved into `release.yaml`, as nerv 6.6's `nerv
 migrate` converted them in nerv's own file:
 
@@ -130,14 +141,16 @@ What has no equivalent (npm and NuGet pushes, `pipeline.sync`,
 `selection: branches`, ...) is printed under "Check by hand", and the
 file gets a `TODO(nerv-release migrate):` comment where it applies. The
 personal `release-ssh-compose` keys of a `pipeline:` (`ssh_auth`,
-`ssh_key_file`, `ssh_known_hosts`, `ssh_connect_timeout`,
-`infisical_project_id`, `infisical_domain`, `plink_path`, `allow_local`) are dropped from the repository file and never
+`ssh_key_file`, `ssh_known_hosts`, `ssh_connect_timeout`, `plink_path`,
+`allow_local`, and `pipeline.deploy.infisical`'s `project_id` and
+`domain`, now the `release-infisical` provider's) are dropped from the repository file and never
 written to the global `release.yaml`, with or without `--user`: a cloned
 repository must not set a key file, a known_hosts file or an Infisical
 domain for every repository of the user. Each one is printed under
 "Check by hand" with its value and the command that sets it, to run if
 you trust the repository:
-`nerv-release configure --set ssh-compose.<key>=<value>`. `--user`
+`nerv-release configure --set ssh-compose.<key>=<value>` (or
+`infisical.<key>=<value>`). `--user`
 converts only the global file's own `provider: bash` targets.
 
 The result must load with today's loaders, or nothing is written.
@@ -147,8 +160,21 @@ it in the committed `.ai-workflow/` (the `release.yaml` backup can hold
 personal keys); `.nerv/` gets a `.gitignore` of `*` when it has none.
 The global `release.yaml` is backed up next to it
 (`<file>.bak-migrate-<timestamp>`). The backup paths are printed.
-`--dry-run` prints the plan and writes nothing; a second run prints
-`nothing to migrate`. A symlinked `release.yaml`, `.ai-workflow` or
+After the conversion, in a repository initialized for nerv-release, the
+personal keys (`scope: user` provider keys, `deploy.servers`,
+`deploy.instances`) leave the repository's `release.yaml`: at a terminal
+each one is copied to `.ai-workflow/release.local.yaml` (git-ignored)
+only on a yes, otherwise dropped; one inside a `deploy.targets[]` item is
+reported with the `nerv-release configure --scope local --set` command
+that sets it. With `--user`, the global `release.yaml`'s `defaults:`
+block (no longer read) is folded into its top level, asking at a
+terminal on each key both set (the top level wins otherwise).
+`--dry-run` prints the plan and writes nothing; `--json` prints
+`{"pending", "changes", "notes", "warnings"}` and writes nothing;
+`--skip-personal` leaves the repository's personal keys where they are
+(nerv migrate passes it when it runs nerv-release migrate with no
+terminal); a
+second run prints `nothing to migrate`. A symlinked `release.yaml`, `.ai-workflow` or
 `.nerv` folder is refused. Exit codes: 0
 migrated, nothing to migrate or a dry run; 1 refused; 2 usage or
 environment error.
@@ -204,9 +230,10 @@ comes from its `config`; when unset, from `deploy.providers.<provider>.<key>`
 in the global `release.yaml`; otherwise from the provider's default. A
 `scope: user` key (credentials, local paths: `release-ssh-compose`'s
 `ssh_auth`, `ssh_key_file`, `ssh_known_hosts`, `ssh_connect_timeout`,
-`infisical_project_id`, `infisical_domain`, `plink_path`, `allow_local`,
-`upgrade_source`, `upgrade_environments`) belongs only in the global
-file, set with `nerv-release configure`, and so do `deploy.servers` and
+`plink_path`, `allow_local`, `upgrade_source`, `upgrade_environments`;
+`release-infisical`'s `project_id` and `domain`) is personal: it belongs in
+the global file or the local `release.local.yaml`, set with `nerv-release
+configure --scope global|local`, and so do `deploy.servers` and
 `deploy.instances`, the data of `release-ssh-compose`'s default
 `source: config` (a repository target names its instance with
 `environment` and `app`; one that relied on the previous default must
@@ -237,13 +264,23 @@ deploy:
     ssh-compose:
       upgrade_source: config               # or infisical
       upgrade_environments: ""             # empty: every environment of the source
-      infisical_project_id: 5d9af001-...   # source infisical only
-      infisical_domain: https://infisical.example.com
       ssh_auth: password                   # or key (with ssh_key_file)
       ssh_known_hosts: ~/.ssh/known_hosts  # every remote host pinned here
       plink_path: C:\Program Files\PuTTY\plink.exe   # Windows, ssh_auth password
       allow_local: false                   # true: a server that is this machine runs locally
+    infisical:                             # source infisical only (release-infisical)
+      project_id: 5d9af001-...
+      domain: https://infisical.example.com
 ```
+
+`source: infisical` and `upgrade_source: infisical` read through the
+optional Infisical source provider, `release-infisical`: `nerv-release
+install` asks whether to activate it (or `--with-provider infisical`),
+and it runs the `infisical` CLI with `--expand=true`, so `${...}`
+references come back expanded. The old
+`deploy.providers.ssh-compose.infisical_project_id` and
+`infisical_domain` are refused until `nerv-release migrate --user` moves
+them to `deploy.providers.infisical`.
 
 With `upgrade_source: infisical` (or `--source infisical`), for each
 environment (development, staging, production-blue and production-green

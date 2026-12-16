@@ -46,7 +46,9 @@ func TestMigrate_GlobalScriptTargetsAreRenamedWithUser(t *testing.T) {
 	}
 
 	stdout := w.mustMigrate("--user")
-	want := "# my settings\ndeploy:\n  targets:\n    - { name: s, provider: script }\n  providers:\n    ssh-compose:\n      ssh_auth: agent\ndefaults:\n  release:\n    build: bash\n  deploy:\n    targets:\n      - name: lab\n        provider: script\n"
+	// The defaults: block is renamed, then folded into the top level (no
+	// longer read): without a terminal the top-level deploy.targets wins.
+	want := "# my settings\ndeploy:\n  targets:\n    - {name: s, provider: script}\n  providers:\n    ssh-compose:\n      ssh_auth: agent\nrelease:\n  build: bash\n"
 	if got := w.read(w.globalPath()); got != want {
 		t.Errorf("global release.yaml =\n%s\nwant\n%s", got, want)
 	}
@@ -54,8 +56,9 @@ func TestMigrate_GlobalScriptTargetsAreRenamedWithUser(t *testing.T) {
 		"Update "+w.globalPath()+": nerv-release's global configuration, converted",
 		"the global release.yaml: deploy: deploy target provider bash renamed script",
 		"the global release.yaml: defaults.deploy: deploy target provider bash renamed script")
-	if bak := backups(t, w.globalPath()); len(bak) != 1 || mustReadFile(t, bak[0]) != global {
-		t.Errorf("global backups = %v, want one holding the old file", bak)
+	// One backup per write: the conversion's, first, holds the old file.
+	if bak := backups(t, w.globalPath()); len(bak) != 2 || mustReadFile(t, bak[0]) != global {
+		t.Errorf("global backups = %v, want two, the first holding the old file", bak)
 	}
 	w.assertNoop("--user")
 }

@@ -6,10 +6,17 @@
 name: release
 contract_version: 1
 suggest_order: 2
-# Every release provider is installed with release, never asked.
+# Every release provider is installed with release, never asked, except
+# an optional one (provider.yaml optional: true, such as infisical), which
+# nerv-release install offers instead.
 providers: bundled
 runtime: exec
 argv: ["{nerv-release}", release]
+provider_fields:
+  # An optional provider is not installed with release: nerv-release
+  # install offers it (--with-provider / --without-provider).
+  - name: optional
+    type: bool
 slots:
   # The version engine (release.version): the next version, channel, tag,
   # notes and CHANGELOG section of each project on a branch;
@@ -43,3 +50,13 @@ slots:
       publish: optional
       deploy: required
       verify: optional
+  # Where a target (deploy.targets[].config.source) or upgrade-check
+  # (upgrade_source) reads the deploy data: the built-in config (the
+  # global deploy.servers and deploy.instances) and env (the
+  # NERV_DEPLOY_* variables), or a source provider such as infisical.
+  - name: source
+    cardinality: one
+    default: config
+    operations:
+      read: required
+      listApps: optional

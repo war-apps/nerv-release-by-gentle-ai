@@ -240,14 +240,20 @@ func (inv Inventory) Data(env, app string, getenv func(string) string) (Data, er
 // ConfigSource reads source config's deploy data: App's instance in the
 // environment, from the user's global release.yaml at Path.
 type ConfigSource struct {
-	Path   string
+	Path string
+	// Load, when set, loads the inventory instead of reading Path.
+	Load   func() (Inventory, error)
 	App    string
 	Getenv func(string) string
 }
 
 // Read returns the instance's data.
 func (s ConfigSource) Read(_ context.Context, environment string) (Data, error) {
-	inv, err := LoadInventory(s.Path)
+	load := s.Load
+	if load == nil {
+		load = func() (Inventory, error) { return LoadInventory(s.Path) }
+	}
+	inv, err := load()
 	if err != nil {
 		return nil, err
 	}

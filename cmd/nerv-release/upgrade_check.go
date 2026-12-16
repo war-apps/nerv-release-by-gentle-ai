@@ -15,7 +15,6 @@ import (
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deployprovider"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/proc"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/upgradecheck"
-	"github.com/war-apps/nerv-release-by-gentle-ai/internal/workflowconfig"
 )
 
 const upgradeCheckUsage = `Usage: nerv-release upgrade-check [--source config|infisical] [--env <name> ...] [--json]
@@ -42,10 +41,12 @@ Every setting is personal, in your global release.yaml under
 deploy.providers.ssh-compose (nerv-release configure): upgrade_source
 (config or infisical), upgrade_environments (the environments walked;
 empty: every inventory environment, or Infisical's development, staging,
-production-blue and production-green), infisical_project_id and
-infisical_domain (source infisical), ssh_auth, ssh_key_file,
-ssh_known_hosts, ssh_connect_timeout, plink_path and allow_local; and
-deploy.servers and deploy.instances (source config). --source replaces
+production-blue and production-green), ssh_auth, ssh_key_file,
+ssh_known_hosts, ssh_connect_timeout, plink_path and allow_local;
+deploy.providers.infisical (nerv-release configure): project_id and domain
+(source infisical, read through the optional release-infisical provider:
+nerv-release install --with-provider infisical); and deploy.servers and
+deploy.instances (source config). --source replaces
 upgrade_source and --env replaces upgrade_environments for this run.
 
 Exit codes: 0 done, 1 refused or failed, 2 usage error.
@@ -169,23 +170,17 @@ func writeJSON(w io.Writer, v any) int {
 }
 
 // upgradeCheckSettings reads the query's settings: release-ssh-compose's
-// keys from the user's global release.yaml (personal keys only), over the
-// manifest's defaults. No repository file is read.
+// keys from the user's own layers (personal keys only: the local
+// release.local.yaml of the working directory's repository over the global
+// release.yaml), over the manifest's defaults. No repository value is read.
 func upgradeCheckSettings(opts options, source string) (upgradecheck.Settings, error) {
-	home, err := resolveHome(opts.Home)
-	if err != nil {
-		return upgradecheck.Settings{}, err
-	}
-	wc, err := workflowconfig.Load(home, runtime.GOOS, "")
+	wc, paths, err := personalConfig(opts, "", nil)
 	if err != nil {
 		return upgradecheck.Settings{}, err
 	}
 	fsys := opts.ExtensionsFS
 	if fsys == nil {
 		fsys = nervrelease.ExtensionsFS()
-	}
-	if wc.Personal, err = workflowconfig.LoadPersonal(fsys); err != nil {
-		return upgradecheck.Settings{}, err
 	}
 	m, err := deployprovider.Load(fsys, "release-ssh-compose")
 	if err != nil {
@@ -205,15 +200,15 @@ func upgradeCheckSettings(opts options, source string) (upgradecheck.Settings, e
 	var inv deploy.Inventory
 	switch source {
 	case upgradecheck.SourceInfisical:
-		if c["infisical_project_id"] == "" {
-			return upgradecheck.Settings{}, fmt.Errorf("the Infisical project id is not set: nerv-release configure --set ssh-compose.infisical_project_id=<id>")
+		if project, _ := value("infisical", "project_id"); project == "" {
+			return upgradecheck.Settings{}, fmt.Errorf("the Infisical project id is not set: nerv-release configure --set infisical.project_id=<id>")
 		}
 	case upgradecheck.SourceConfig:
-		if inv, err = deploy.LoadInventory(wc.UserPath); err != nil {
-			return upgradecheck.Settings{}, err
+		if inv, err = deploy.ParseInventory([]byte(wc.User.String())); err != nil {
+			return upgradecheck.Settings{}, fmt.Errorf("%s: %w", personalPlaces(paths), err)
 		}
 		if len(inv.Environments()) == 0 {
-			return upgradecheck.Settings{}, fmt.Errorf("no deploy.instances in %s: add your servers (deploy.servers) and instances (deploy.instances) there, or pass --source infisical", wc.UserPath)
+			return upgradecheck.Settings{}, fmt.Errorf("no deploy.instances in %s: add your servers (deploy.servers) and instances (deploy.instances) there, or pass --source infisical", personalPlaces(paths))
 		}
 	default:
 		return upgradecheck.Settings{}, fmt.Errorf("ssh-compose.upgrade_source %q must be config or infisical", source)
@@ -223,10 +218,18 @@ func upgradeCheckSettings(opts options, source string) (upgradecheck.Settings, e
 		runner = opts.DeployProc
 	}
 	env := os.Environ()
+	home, err := resolveHome(opts.Home)
+	if err != nil {
+		return upgradecheck.Settings{}, err
+	}
 	conn, err := deploy.ConnectionFromConfig(c, home, runtime.GOOS, env, runner)
 	if err != nil {
 		return upgradecheck.Settings{}, err
 	}
 	envs := strings.Fields(c["upgrade_environments"])
-	return upgradecheck.Settings{Source: source, Inventory: inv, ProjectID: c["infisical_project_id"], Domain: c["infisical_domain"], Environments: envs, Conn: conn, Env: env}, nil
+	var src upgradecheck.SourceProvider
+	if source == upgradecheck.SourceInfisical {
+		src = deploy.ProviderSource{Proc: runner, Exe: selfExe(opts), Plugin: "release-infisical", Env: env}
+	}
+	return upgradecheck.Settings{Source: source, Inventory: inv, Provider: src, Environments: envs, Conn: conn, Env: env}, nil
 }

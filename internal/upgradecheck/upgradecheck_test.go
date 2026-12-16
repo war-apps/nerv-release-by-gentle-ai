@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deploy"
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/infisical"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/proc"
 )
 
@@ -92,9 +93,22 @@ func app(name, variant, version string, extra ...string) string {
 	return "[" + strings.Join(append(kv, extra...), ",") + "]"
 }
 
-func settings() Settings {
+// worldSource is the source provider over the fake world: the
+// release-infisical reader and folder listing run against its infisical
+// answers.
+type worldSource struct{ w *world }
+
+func (s worldSource) ListApps(ctx context.Context, env string) ([]string, error) {
+	return infisical.ListApps(ctx, s.w, "p-1", "", nil, env)
+}
+
+func (s worldSource) ReadApp(ctx context.Context, env, app string) (deploy.Data, error) {
+	return infisical.Reader{Proc: s.w, ProjectID: "p-1", AppPath: "/" + app, RequireServer: true}.Read(ctx, env)
+}
+
+func settings(w *world) Settings {
 	return Settings{
-		ProjectID:    "p-1",
+		Provider:     worldSource{w},
 		Source:       SourceInfisical,
 		Environments: []string{"development", "staging", "production-green"},
 		Conn: deploy.Connection{
@@ -131,7 +145,7 @@ func newWorld() *world {
 
 func TestCheck_ReportsEveryInstanceAndSkip(t *testing.T) {
 	w := newWorld()
-	rep, err := Check(context.Background(), deps(w), settings())
+	rep, err := Check(context.Background(), deps(w), settings(w))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -172,7 +186,7 @@ func TestCheck_UpdateAvailableAndErrors(t *testing.T) {
 	w := newWorld()
 	w.running["api-alpha"] = "1.5.0-alpha.1"
 	w.running["api-beta"] = "1.3.0"
-	rep, _ := Check(context.Background(), deps(w), settings())
+	rep, _ := Check(context.Background(), deps(w), settings(w))
 	statuses := map[string]string{}
 	for _, r := range rep.Rows {
 		statuses[r.Environment+"/"+r.Container] = r.Status
@@ -183,7 +197,7 @@ func TestCheck_UpdateAvailableAndErrors(t *testing.T) {
 
 	w = newWorld()
 	delete(w.buildx, "ghcr.io/acme/api:alpha")
-	rep, _ = Check(context.Background(), deps(w), settings())
+	rep, _ = Check(context.Background(), deps(w), settings(w))
 	for _, r := range rep.Rows {
 		if r.Container == "api-alpha" && (r.Status != StatusError || r.Reason == "") {
 			t.Errorf("unresolvable rolling tag: %+v", r)
@@ -193,7 +207,7 @@ func TestCheck_UpdateAvailableAndErrors(t *testing.T) {
 
 func TestCheck_OnlyTheNamedEnvironments(t *testing.T) {
 	w := newWorld()
-	s := settings()
+	s := settings(w)
 	s.Environments = []string{"staging"}
 	rep, _ := Check(context.Background(), deps(w), s)
 	if len(rep.Rows) != 1 || rep.Rows[0].Environment != "staging" {
@@ -231,7 +245,7 @@ func TestPlan_ShowsTheExactCommandAndBlueGreenWarning(t *testing.T) {
 	w := newWorld()
 	w.secrets["staging:/api"] = app("api", "blue", "1.4.0", `{"key":"DOCKER_DEPLOY_STRATEGY","value":"blue-green"}`)
 	w.running["api-blue"] = "1.3.0"
-	p, err := MakePlan(context.Background(), deps(w), settings(), "staging", "api")
+	p, err := MakePlan(context.Background(), deps(w), settings(w), "staging", "api")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -247,7 +261,7 @@ func TestPlan_ShowsTheExactCommandAndBlueGreenWarning(t *testing.T) {
 func TestApply_UpdatesAndVerifiesTheTarget(t *testing.T) {
 	w := newWorld()
 	w.running["api-beta"] = "1.3.0"
-	res, err := Apply(context.Background(), deps(w), settings(), "staging", "api")
+	res, err := Apply(context.Background(), deps(w), settings(w), "staging", "api")
 	if err != nil || res.Status != deploy.StatusDeployed || res.Running != "1.4.0" || len(w.updates) != 1 {
 		t.Fatalf("result %+v, err %v, updates %v", res, err, w.updates)
 	}
@@ -255,7 +269,7 @@ func TestApply_UpdatesAndVerifiesTheTarget(t *testing.T) {
 
 func TestApply_RefusesADisabledInstance(t *testing.T) {
 	w := newWorld()
-	if _, err := Apply(context.Background(), deps(w), settings(), "development", "web"); err == nil || !strings.Contains(err.Error(), "DOCKER_DEPLOY_ENABLED") {
+	if _, err := Apply(context.Background(), deps(w), settings(w), "development", "web"); err == nil || !strings.Contains(err.Error(), "DOCKER_DEPLOY_ENABLED") {
 		t.Errorf("err %v", err)
 	}
 	if len(w.updates) != 0 {
@@ -277,8 +291,8 @@ func TestCheck_SourceConfigReadsTheInventory(t *testing.T) {
 	w := newWorld()
 	w.running["api-beta"] = "1.3.0"
 	w.running["web-qa"] = "2.0.0"
-	s := settings()
-	s.ProjectID, s.Environments, s.Source, s.Inventory = "", nil, SourceConfig, inv
+	s := settings(w)
+	s.Provider, s.Environments, s.Source, s.Inventory = nil, nil, SourceConfig, inv
 	s.Env = []string{"SRV_PASS=s3cr3t"}
 	rep, err := Check(context.Background(), deps(w), s)
 	if err != nil {
@@ -303,10 +317,31 @@ func TestCheck_SourceConfigReadsTheInventory(t *testing.T) {
 	}
 }
 
-func TestCheck_SourceInfisicalNeedsTheProjectID(t *testing.T) {
-	s := settings()
-	s.ProjectID = ""
-	if _, err := Check(context.Background(), deps(newWorld()), s); err == nil || !strings.Contains(err.Error(), "infisical_project_id") {
+// The source provider's own refusal reaches the report verbatim, as the
+// environment's skip reason.
+func TestCheckInfisicalProviderError(t *testing.T) {
+	w := newWorld()
+	s := settings(w)
+	s.Environments = []string{"staging"}
+	s.Provider = failingSource{errors.New("reading deploy data from source infisical: listing Infisical staging: no access")}
+	rep, err := Check(context.Background(), deps(w), s)
+	if err != nil || len(rep.Skipped) != 1 || rep.Skipped[0].Reason != "reading deploy data from source infisical: listing Infisical staging: no access" {
+		t.Errorf("report %+v, err %v", rep, err)
+	}
+}
+
+func TestCheckInfisicalNeedsAProvider(t *testing.T) {
+	w := newWorld()
+	s := settings(w)
+	s.Provider = nil
+	if _, err := Check(context.Background(), deps(w), s); err == nil || !strings.Contains(err.Error(), "nerv-release install --with-provider infisical") {
 		t.Errorf("err %v", err)
 	}
+}
+
+type failingSource struct{ err error }
+
+func (f failingSource) ListApps(context.Context, string) ([]string, error) { return nil, f.err }
+func (f failingSource) ReadApp(context.Context, string, string) (deploy.Data, error) {
+	return nil, f.err
 }

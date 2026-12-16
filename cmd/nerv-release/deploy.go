@@ -8,7 +8,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"runtime"
+	"slices"
 	"strings"
 
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
@@ -149,20 +149,19 @@ func (d deployCmd) run(ctx context.Context) (deployrun.Report, error) {
 	if err != nil {
 		return deployrun.Report{}, err
 	}
-	cfg, err := deployconfig.Load(top)
+	// One resolution of the layers serves both the deploy: section and the
+	// personal keys; a key still set where it moved from is refused first,
+	// naming migrate.
+	wc, _, err := personalConfig(d.opts, top, d.stderr)
+	if err != nil {
+		return deployrun.Report{}, &refusal.Error{Err: err}
+	}
+	cfg, err := deployconfig.LoadFrom(wc)
 	switch {
 	case errors.Is(err, deployconfig.ErrNotConfigured):
 		return deployrun.Report{}, refuse("the repository has no deploy: section in .ai-workflow/release.yaml")
 	case err != nil:
 		return deployrun.Report{}, &refusal.Error{Err: err}
-	}
-	home, err := resolveHome(d.opts.Home)
-	if err != nil {
-		return deployrun.Report{}, err
-	}
-	wc, err := workflowconfig.Load(home, runtime.GOOS, "")
-	if err != nil {
-		return deployrun.Report{}, err
 	}
 	dir := d.dir
 	if !filepath.IsAbs(dir) {
@@ -186,14 +185,35 @@ func (d deployCmd) run(ctx context.Context) (deployrun.Report, error) {
 		RepoRoot: top, ArtifactDir: dir, Config: cfg, Targets: d.targets, DryRun: d.dryRun, Rebase: d.rebase,
 		Providers: fsys, Proc: runner, Output: d.stderr,
 	}
-	if wc.Personal, err = workflowconfig.LoadPersonal(fsys); err != nil {
+	o.UserValue = userProviderValue(wc)
+	if err := requireInfisicalProject(cfg, d.targets, o.UserValue); err != nil {
 		return deployrun.Report{}, err
 	}
-	o.UserValue = userProviderValue(wc)
 	if !d.dryRun {
 		o.Confirm = d.confirm
 	}
 	return deployrun.Run(ctx, o)
+}
+
+// requireInfisicalProject refuses, before anything is written, a selected
+// ssh-compose target (every one when targets is empty) whose source is
+// infisical while deploy.providers.infisical.project_id is not set: the
+// release-infisical provider would only find out in the deploy step,
+// after the release was pushed.
+func requireInfisicalProject(cfg *deployconfig.Deploy, targets []string, value func(provider, key string) (string, bool)) error {
+	if id, _ := value("infisical", "project_id"); id != "" {
+		return nil
+	}
+	for _, t := range cfg.Targets {
+		if t.Provider != "ssh-compose" || t.Config["source"] != "infisical" {
+			continue
+		}
+		if len(targets) > 0 && !slices.Contains(targets, t.Name) {
+			continue
+		}
+		return refuse("target %s: source infisical needs deploy.providers.infisical.project_id: nerv-release configure --set infisical.project_id=<id>", t.Name)
+	}
+	return nil
 }
 
 // userProviderValue reads a deploy provider's config key from the user

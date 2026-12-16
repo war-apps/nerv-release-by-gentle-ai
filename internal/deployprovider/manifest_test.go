@@ -82,7 +82,7 @@ func TestParse_RefusesInvalidManifests(t *testing.T) {
 		name, from, to, want string
 	}{
 		{"unknown field", "slot: host", "slot: host\nshell: bash", "field shell not found"},
-		{"unknown slot", "slot: host", "slot: registry", `slot "registry" is not a slot of extension release (version, build, host, target)`},
+		{"unknown slot", "slot: host", "slot: registry", `slot "registry" is not a slot of extension release (version, build, host, target, source)`},
 		{"agent runtime", "runtime: exec\nrequires: [acme]", "runtime: agent\nmcp:\n  server: acme\n  tools: [acme_view]", "operations.releaseExists: an agent provider names a procedure .md file"},
 		{"map config", "type: string", "type: map", `config[0].type "map" must be one of string, int, bool`},
 		{"contract", "contract_version: 1", "contract_version: 2", "contract_version 2 is not supported"},

@@ -19,13 +19,17 @@
 package deployconfig
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"maps"
 	"reflect"
 	"regexp"
+	"runtime"
 	"slices"
 	"strings"
+
+	"github.com/war-apps/nerv-kit-by-gentle-ai/runner"
 
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/config"
@@ -55,6 +59,14 @@ type Deploy struct {
 	// Targets are deployed in order; none releases without deploying.
 	Targets []Target `yaml:"targets"`
 	Git     Git      `yaml:"git"`
+
+	// Providers, Servers and Instances are the personal sections the
+	// merged configuration carries from the local and global layers
+	// (provider keys, the inventory); their own readers parse them, so
+	// this one only accepts them.
+	Providers map[string]any `yaml:"providers"`
+	Servers   map[string]any `yaml:"servers"`
+	Instances map[string]any `yaml:"instances"`
 }
 
 // Publishes reports whether nerv-release deploy pushes the artifact's
@@ -129,63 +141,64 @@ func CommitMessage(message string, r Release) string {
 // value there would be silently ignored at run time while looking, to
 // anyone reading the file, like the value in effect.
 func Load(repoRoot string) (*Deploy, error) {
-	cfg, err := workflowconfig.Load("", "", repoRoot)
+	home, err := runner.HomeDir()
 	if err != nil {
 		return nil, fmt.Errorf("deploy: %w", err)
 	}
-	if !cfg.ProjectExists {
+	cfg, _, err := workflowconfig.LoadForRoot(context.Background(), runner.ExecRunner{}, home, runtime.GOOS, repoRoot, nervrelease.ExtensionsFS())
+	if err != nil {
+		return nil, fmt.Errorf("deploy: %w", err)
+	}
+	return LoadFrom(cfg)
+}
+
+// LoadFrom parses the deploy: section of cfg, the configuration merged
+// from the global, repository and local layers
+// (workflowconfig.LoadLayered). Its personal keys can only have come from
+// the local or global layer: the kit ignores, with a warning, one set in
+// the repository. A key that moved to another provider
+// (workflowconfig.MovedUserKeys) is still refused, naming its new place.
+func LoadFrom(cfg workflowconfig.Config) (*Deploy, error) {
+	// A deploy: section only the global file sets (personal provider keys,
+	// the inventory) does not configure this repository's deploy.
+	if !cfg.ProjectExists || (cfg.Sections != nil && !cfg.Sections["deploy"]) {
 		return nil, ErrNotConfigured
 	}
-	personal, err := workflowconfig.LoadPersonal(nervrelease.ExtensionsFS())
-	if err != nil {
-		return nil, err
-	}
-	if err := refusePersonalKeys(cfg.Project, personal); err != nil {
+	if err := refuseMovedKeys(cfg.Project); err != nil {
 		return nil, fmt.Errorf("%s: %w", cfg.ProjectPath, err)
 	}
-	data := []byte(cfg.Project.String())
-	d, err := parse(data)
+	d, err := parse([]byte(cfg.Project.String()))
 	if err != nil && !errors.Is(err, ErrNotConfigured) {
 		return nil, fmt.Errorf("%s: %w", cfg.ProjectPath, err)
 	}
 	if err != nil {
 		return nil, err
 	}
-	if err := refuseTargetPersonalKeys(d, personal); err != nil {
+	if err := refuseTargetMovedKeys(d); err != nil {
+		return nil, fmt.Errorf("%s: %w", cfg.ProjectPath, err)
+	}
+	if err := refuseSharedProviderKeys(d, cfg.Personal); err != nil {
 		return nil, fmt.Errorf("%s: %w", cfg.ProjectPath, err)
 	}
 	return d, nil
 }
 
-// refusePersonalKeys reports every personal key (workflowconfig.Personal)
-// the project document sets, such as release-ssh-compose's
-// ssh_known_hosts, as one error naming each. It scans the whole document
-// as YAML (unlike parse's tolerant per-block cut), so a scan error is not
-// reported here: it falls through to parse, which reports whatever is
-// actually wrong with the deploy: block.
-func refusePersonalKeys(project *config.Document, personal workflowconfig.Personal) error {
-	keys, err := workflowconfig.ProjectPersonalKeys(project, personal)
-	if err != nil || len(keys) == 0 {
-		return nil
-	}
-	msgs := make([]string, len(keys))
-	for i, k := range keys {
-		msgs[i] = workflowconfig.PersonalKeyMessage(k)
-	}
-	return errors.New(strings.Join(msgs, "; "))
-}
-
-// refuseTargetPersonalKeys reports every key of a target's own config:
-// override that is personal for that target's provider
-// (deploy.providers.<provider>.<key>, the same namespace
-// workflowconfig.Personal indexes), named by where it was actually
-// written (deploy.targets[i].config.<key>), as one error naming each.
-func refuseTargetPersonalKeys(d *Deploy, personal workflowconfig.Personal) error {
+// refuseSharedProviderKeys reports every deploy.providers.<provider>.<key>
+// that is not personal: deploy reads that place for personal keys only
+// (a target's settings are its deploy.targets[].config), so such a key
+// would be silently ignored.
+func refuseSharedProviderKeys(d *Deploy, personal workflowconfig.Personal) error {
 	var msgs []string
-	for i, t := range d.Targets {
-		for _, key := range slices.Sorted(maps.Keys(t.Config)) {
-			if personal.Has("deploy.providers." + t.Provider + "." + key) {
-				msgs = append(msgs, workflowconfig.PersonalKeyMessage(fmt.Sprintf("deploy.targets[%d].config.%s", i, key)))
+	for _, name := range slices.Sorted(maps.Keys(d.Providers)) {
+		keys, ok := d.Providers[name].(map[string]any)
+		if !ok {
+			msgs = append(msgs, fmt.Sprintf("deploy.providers.%s must be a mapping of the provider's personal keys", name))
+			continue
+		}
+		for _, key := range slices.Sorted(maps.Keys(keys)) {
+			path := "deploy.providers." + name + "." + key
+			if !personal.Has(path) {
+				msgs = append(msgs, fmt.Sprintf("%s is not a personal key: a target's settings go in deploy.targets[].config", path))
 			}
 		}
 	}
@@ -193,6 +206,56 @@ func refuseTargetPersonalKeys(d *Deploy, personal workflowconfig.Personal) error
 		return nil
 	}
 	return errors.New(strings.Join(msgs, "; "))
+}
+
+// refuseMovedKeys reports every key the document still sets under the
+// place it moved from (workflowconfig.MovedUserKeys), naming the new one.
+func refuseMovedKeys(project *config.Document) error {
+	var msgs []string
+	for _, m := range workflowconfig.MovedUserKeys {
+		if _, found := project.Scalar(m.From); found {
+			msgs = append(msgs, fmt.Sprintf("%s moved to %s, a personal key of your global release.yaml (nerv-release configure)", m.From, m.To))
+		}
+	}
+	if len(msgs) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(msgs, "; "))
+}
+
+// refuseTargetMovedKeys reports, for each target's own config:, a key
+// that moved to another provider (workflowconfig.MovedUserKeys, such as
+// ssh-compose's old infisical_project_id), naming its new personal place,
+// and ssh-compose's infisical_app_path on a target whose source is not
+// infisical (it would be dead configuration).
+func refuseTargetMovedKeys(d *Deploy) error {
+	var msgs []string
+	for i, t := range d.Targets {
+		for _, key := range slices.Sorted(maps.Keys(t.Config)) {
+			at := fmt.Sprintf("deploy.targets[%d].config.%s", i, key)
+			path := "deploy.providers." + t.Provider + "." + key
+			if to, moved := movedTo(path); moved {
+				msgs = append(msgs, fmt.Sprintf("%s moved to %s, a personal key of your global release.yaml (nerv-release configure)", at, to))
+			}
+		}
+		if t.Provider == "ssh-compose" && t.Config["infisical_app_path"] != "" && t.Config["source"] != "infisical" {
+			msgs = append(msgs, fmt.Sprintf("deploy.targets[%d].config.infisical_app_path is only read by source infisical (set source: infisical or remove it)", i))
+		}
+	}
+	if len(msgs) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(msgs, "; "))
+}
+
+// movedTo is where the moved personal key path went.
+func movedTo(path string) (string, bool) {
+	for _, m := range workflowconfig.MovedUserKeys {
+		if m.From == path {
+			return m.To, true
+		}
+	}
+	return "", false
 }
 
 func parse(data []byte) (*Deploy, error) {

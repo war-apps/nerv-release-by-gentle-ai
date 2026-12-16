@@ -47,7 +47,9 @@ deploy:
 | `git.commit_message` | `chore(release): ${nextRelease.version} [skip ci]`, a blank line and `${nextRelease.notes}` | Placeholders `${nextRelease.version}`, `${nextRelease.gitTag}`, `${nextRelease.channel}`, `${nextRelease.notes}` and the short forms `${version}`, `${tag}`, `${channel}`, `${notes}`. |
 | `git.remote` | `origin` | The remote that is cloned and pushed to. |
 
-A provider key's value comes from the target's `config`; when unset, from `deploy.providers.<provider>.<key>` in the user configuration (the path `nerv-release configure --print --json` reports as `config_path`); otherwise from the manifest's default. A `scope: user` key (credentials, local paths) belongs in the user configuration, never in the repository.
+A provider key's value comes from the target's `config`; when unset, from `deploy.providers.<provider>.<key>` of the resolved configuration; otherwise from the manifest's default. A `scope: user` key (credentials, local paths) is personal: it belongs in the local `release.local.yaml` or the global `release.yaml` (`nerv-release configure --set <provider>.<key>=<value> --scope local|global`), never in the repository.
+
+**Layers.** `release.yaml` resolves key by key from three files, highest first: the local `<repo>/.ai-workflow/release.local.yaml` (only this user; git ignores it through `.ai-workflow/*.local.yaml*`, and one git tracks is refused), the repository's `<repo>/.ai-workflow/release.yaml` and the user's global `release.yaml`, the base of every initialized repository (one holding `.ai-workflow/release.yaml`; elsewhere only the global file is read). Mappings merge key by key; a scalar or a list replaces the lower layer's whole. The personal keys (`scope: user` provider keys, also inside `deploy.targets[].config`, and the inventory `deploy.servers` and `deploy.instances`) are read from the local and global files only: one the repository sets is ignored with a warning (`nerv-release migrate` offers to move it). Read the merged configuration with `nerv-release config show --json`: `values`, each key's layer in `sources` (`global`, `repo` or `local`) and the `warnings`; secrets are redacted. Never merge the YAML files by hand.
 
 ## 3. Finding providers
 
@@ -79,7 +81,7 @@ Adding a host or a target, such as GitLab or Gitea, is another `release-<name>` 
 nerv-release deploy --artifact <dir> [--target <name> ...] [--dry-run] [--rebase] [--yes] [--json]
 ```
 
-**Preflight.** Before any push, `nerv-release deploy` runs every selected target's `preflight` and checks the host's and the targets' `requires` tools plus the tools each preflight answers (for `release-ssh-compose`: `sshpass` with `ssh_auth: password`, the `infisical` CLI with `source: infisical`). With images to publish, it also needs `docker` and credentials for each image's registry in the docker config (`auths`, `credHelpers`, or a global `credsStore`); without them it refuses with the login to run (`run docker login ghcr.io`). A missing tool or a refused config is a refusal (exit 1) with nothing written.
+**Preflight.** Before any push, `nerv-release deploy` runs every selected target's `preflight` and checks the host's and the targets' `requires` tools plus the tools each preflight answers (for `release-ssh-compose`: `sshpass` with `ssh_auth: password`, the `infisical` CLI with `source: infisical`, read through the optional `release-infisical` source provider (`nerv-release install --with-provider infisical`)). With images to publish, it also needs `docker` and credentials for each image's registry in the docker config (`auths`, `credHelpers`, or a global `credsStore`); without them it refuses with the login to run (`run docker login ghcr.io`). A missing tool or a refused config is a refusal (exit 1) with nothing written.
 
 | Step | What happens |
 |---|---|

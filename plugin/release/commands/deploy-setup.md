@@ -26,6 +26,9 @@ English.
 2. Run `git rev-parse --show-toplevel`; on failure, say deploy needs a git
    repository and stop.
 3. Read `.ai-workflow/release.yaml`.
+   - No `.ai-workflow/` folder (the repository is not initialized): offer
+     `nerv-release init` first (the repository's configuration overrides
+     the global one); on a no, stop.
    - No `release:` section: say deploy consumes release's artifacts and that
      `/release:setup` comes first; stop.
    - A `deploy:` key: show it and ask **edit it** (the default) or **start
@@ -41,10 +44,13 @@ English.
 4. Read the user's global `release.yaml` (the path `nerv-release configure
    --print --json` reports as `config_path`). Its `defaults.deploy`, when
    present, has the shape of `deploy:` and is the user's seed for new
-   sections: it never applies at run time. Its other `deploy:` keys no
-   longer apply either, except the `scope: user` provider keys under
-   `deploy.providers.<provider>.` (`nerv migrate --user` moves the rest
-   under `defaults.deploy`). Hold the seed for §3.
+   sections: it never applies at run time. Its other `deploy:` keys are
+   the base of every initialized repository, and its personal keys
+   (`scope: user` provider keys under `deploy.providers.<provider>.`,
+   `deploy.servers`, `deploy.instances`) apply everywhere unless the local
+   `.ai-workflow/release.local.yaml` overrides them. Run `nerv-release
+   config show --json` to see the merged configuration, each key's source
+   (`sources`) and the `warnings`. Hold the seed for §3.
 
 Only the `deploy:` block is added or replaced, with the same rule as
 `/release:setup` (from the `deploy:` line up to the next column-0 key); every
@@ -62,8 +68,9 @@ repository needs:
   release).
 - **Targets.** A compose file with images and a host compose script, an old
   `pipeline.deploy` section, or Infisical deploy data: `ssh-compose`
-  (`release-ssh-compose`, needs `docker`, `ssh`, and `sshpass` or a key,
-  and the `infisical` CLI with `source: infisical`). The repository's own
+  (`release-ssh-compose`, needs `docker`, `ssh`, and `sshpass` or a key;
+  `source: infisical` also needs the optional `release-infisical` source
+  provider and the `infisical` CLI). The repository's own
   deploy scripts: `script` (`release-script`, needs `bash`).
 - **None.** When nothing deploys from nerv-release, the section may be left out
   altogether: `/release:ship` then stops at the local artifact.
@@ -99,31 +106,61 @@ Show the whole `deploy:` section as one YAML block:
   `message` goes here).
 
 `scope: user` keys (`ssh_auth`, `ssh_key_file`, `ssh_known_hosts`,
-`ssh_connect_timeout`, `infisical_project_id`,
-`infisical_domain`, `plink_path`, `allow_local`, `upgrade_source`,
-`upgrade_environments`) never go into the repository, nor do
+`ssh_connect_timeout`, `plink_path`, `allow_local`, `upgrade_source`,
+`upgrade_environments`, and the infisical provider's `project_id` and
+`domain`) never go into the repository, nor do
 `deploy.servers` and `deploy.instances` (the servers and instances of
-`source: config`, in the global `release.yaml` only):
-they belong in the user configuration under `deploy.providers.<provider>.`,
-which `nerv-release configure` edits. List the ones the user still has to set.
+`source: config`): they are personal, read from the local
+`.ai-workflow/release.local.yaml` or the global `release.yaml` only, and a
+repository that sets one has it ignored with a warning. `nerv-release
+configure --set <provider>.<key>=<value> --scope local|global` edits them.
+List the ones the user still has to set.
 
 ## 4. Ask only what cannot be detected
 
 ONE question at a time, with a recommended default, then STOP and wait.
-Typical questions: the environments and their order, `source` (`config`, the default:
-the instance `deploy.instances.<environment>.<app>` of the user's global
-`release.yaml`, named by the target's `environment` and `app`; `env`; or
-`infisical`, with its app path), the SSH port, whether to create a git
-host release. With `source: config`, when the global file has no such
-instance, show the `deploy.servers` and `deploy.instances` entries to add
-there (never in the repository).
+Typical questions: the environments and their order, per `ssh-compose`
+target its `source` (`config`, the default:
+the instance `deploy.instances.<environment>.<app>` of the user's local
+`release.local.yaml` or global `release.yaml`, named by the target's
+`environment` and `app`; `env`; and
+`infisical` only when the Infisical source provider is active, that is
+`release-infisical@nerv-release` (shown as `infisical@nerv-release`
+below) is enabled in `~/.claude/settings.json`), then
+`infisical_app_path` (the application's Infisical folder, such as
+`/my-app`) only for `source: infisical`, the SSH port, whether to create a git
+host release. When the user wants Infisical and `infisical@nerv-release`
+is not enabled, say to run `nerv-release install --with-provider
+infisical` (then restart Claude Code) and offer `config` meanwhile. With
+`source: config`, when neither the local nor the global file has such
+an instance, show the `deploy.servers` and `deploy.instances` entries to
+add to one of them (never in the repository).
 
 Show the final section in full and ask once whether to write it. Write
 only on an explicit yes.
 
+**Where to save.** `release.yaml` resolves from three layers, highest
+first: the local `.ai-workflow/release.local.yaml` (only this user; git
+ignores it through `.ai-workflow/*.local.yaml*`), the repository's
+`.ai-workflow/release.yaml` (shared through git) and the user's global
+`release.yaml` (the base of every initialized repository). Before writing,
+ask ONE question, then STOP and wait:
+"Save to: [g]lobal, [r]epository (shared), [l]ocal (only me) [r]". The repository is the default for this
+section. Personal keys (`scope: user` provider keys, `deploy.servers`,
+`deploy.instances`) are never offered the repository: they go to the local
+or the global file. Write the block into the chosen file with the same
+block rule; a local file is created holding only the block. Before
+writing a local file, check `git check-ignore -q
+.ai-workflow/release.local.yaml`; when it is not ignored, add the line
+`.ai-workflow/*.local.yaml*` to the repository's `.gitignore` first.
+
 ## 5. Write and validate
 
-1. Write the section.
+1. Write the section into the chosen file. Then run `nerv-release config show --json` and check that every key just
+   written resolves from the chosen layer (its `sources` entry is `global`,
+   `repo` or `local`) and that `warnings` is empty; a warning names a personal
+   key the repository sets, which was ignored: move it with `nerv-release
+   migrate` or to the local file.
 2. When `.nerv/artifacts/` holds an artifact, run `nerv-release deploy --artifact
    <newest> --dry-run --json` and show the steps; a configuration error is
    path-qualified: fix the section and rerun, at most two rounds. A
@@ -133,7 +170,8 @@ only on an explicit yes.
 ## 6. Next steps
 
 Tell the user, without doing any of it: set the user-scope keys with `nerv-release
-configure`, run `/release:build`, then `/release:deploy`.
+configure` (`--scope local` keeps them to this repository), run
+`/release:build`, then `/release:deploy`.
 
 Never commit, push, run `nerv-release deploy` without `--dry-run`, or edit any file
 other than `.ai-workflow/release.yaml`.

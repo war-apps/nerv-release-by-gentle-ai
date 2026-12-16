@@ -8,7 +8,7 @@ tools: Bash, Read, Glob, Grep
 
 # Deployer
 
-Before anything else, load the `deploy` skill (`release:deploy`). It is the contract this agent follows: the rules (§1), the configuration (§2) and `nerv-release deploy` (§5).
+Before anything else, load the `deploy` skill (`release:deploy`). It is the contract this agent follows: the rules (§1), the configuration (§2) and `nerv-release deploy` (§5). To read the configuration, run `nerv-release config show --json` (the merged layers, each key's source and the warnings); never merge the YAML files by hand.
 
 ## Input
 

@@ -50,12 +50,17 @@ Engine commands:
                          moved into release.yaml (see "nerv-release migrate --help")
 
 Tool commands:
-  install [--no-configure]
-                         Install nerv-release (see "nerv-release install --help")
+  install [--no-configure] [--with-provider <name>] [--without-provider <name>]
+                         Install nerv-release; --with-provider infisical
+                         activates the optional Infisical source provider
+                         (see "nerv-release install --help")
   upgrade [--alpha | --rc]
                          Replace this binary with the newest release
   configure [--print] [--json] [--set k=v] [--answers f]
                          Configure nerv-release (see "nerv-release configure --help")
+  config show [--json] [--cwd <dir>]
+                         Print the resolved configuration (global, repository
+                         and local layers), each key's source and warnings
   init [--import] [--none]
                          Write this repository's release.yaml (see
                          "nerv-release init --help")
@@ -111,6 +116,10 @@ type options struct {
 	// Getenv reads an environment variable (release-ssh-compose's
 	// NERV_DEPLOY_* variables); nil means a function always returning "".
 	Getenv func(string) string
+	// SelfExe is the nerv-release executable a native provider re-invokes
+	// for a source provider (release-ssh-compose's source infisical);
+	// empty means os.Executable.
+	SelfExe string
 	// DeploySleep is release-ssh-compose's poll sleep (verify's health
 	// wait); nil means time.Sleep.
 	DeploySleep func(context.Context, time.Duration) error
@@ -168,6 +177,8 @@ func run(args []string, stdout, stderr io.Writer, opts options) int {
 		return runInstall(args[1:], stdout, stderr, opts)
 	case "upgrade":
 		return runUpgrade(args[1:], stdout, stderr, opts)
+	case "config":
+		return runConfig(args[1:], stdout, stderr, opts)
 	case "configure":
 		return runConfigure(args[1:], stdout, stderr, opts)
 	case "init":
@@ -189,6 +200,7 @@ var nativeProviders = map[string]func(op string, stdout, stderr io.Writer, opts 
 	releaseplan.Bash:                nativeRelease(releaseplan.Bash),
 	"release-script":                runDeployScript,
 	"release-ssh-compose":           runDeploySSHCompose,
+	"release-infisical":             runSourceInfisical,
 }
 
 // nativeRelease runs one operation of a native release provider: the
@@ -241,6 +253,9 @@ func runDeploySSHCompose(op string, stdout, stderr io.Writer, opts options) int 
 		runner = opts.DeployProc
 	}
 	getenv := opts.Getenv
+	// The repository a deploy passes (deployrun.RepoRootEnv) is read from
+	// the real environment unless a test injects Getenv.
+	repoRoot := namedRepoRoot(opts)
 	if getenv == nil {
 		getenv = func(string) string { return "" }
 	}
@@ -255,9 +270,22 @@ func runDeploySSHCompose(op string, stdout, stderr io.Writer, opts options) int 
 	ctx, stop, _ := signalCtx(context.Background())
 	defer stop()
 	return deploy.RunComposeOp(ctx, op, stdin, stdout, deploy.ComposeDeps{
-		Proc: runner, Getenv: getenv, Home: home, Output: stderr, Sleep: opts.DeploySleep,
+		Proc: runner, Exe: selfExe(opts), Getenv: getenv, Home: home, Output: stderr, Sleep: opts.DeploySleep,
 		InventoryPath: aiworkflow.UserConfigPath(home, runtime.GOOS, workflowconfig.Tool),
+		Inventory:     func() (deploy.Inventory, error) { return layeredInventory(opts, repoRoot) },
 	})
+}
+
+// selfExe is the running nerv-release, or options.SelfExe when set.
+func selfExe(opts options) string {
+	if opts.SelfExe != "" {
+		return opts.SelfExe
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		return "nerv-release"
+	}
+	return exe
 }
 
 // runProvider is the hidden `nerv-release provider <extension>-<name>

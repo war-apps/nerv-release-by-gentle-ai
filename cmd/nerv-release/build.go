@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -18,7 +16,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/artifact"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/refusal"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/releaseclone"
@@ -156,7 +153,7 @@ type releaseRun struct {
 	force   bool
 	// rebuild is --rebuild: never reuse a dry run's build.
 	rebuild bool
-	// configDigest is the sha256 of the repository's release.yaml, part of
+	// configDigest is the sha256 of the resolved release.yaml layers, part of
 	// a dry run build's key.
 	configDigest string
 
@@ -362,9 +359,7 @@ func (s *releaseRun) execute(ctx context.Context) ([]releaseOutcome, error) {
 		return nil, err
 	}
 	s.top = top
-	cfg, _ := os.ReadFile(aiworkflow.ProjectConfigPath(top, "release"))
-	sum := sha256.Sum256(cfg)
-	s.configDigest = hex.EncodeToString(sum[:])
+	s.configDigest = configDigest(ctx, s.opts, top, s.stderr)
 	// Refuse an invalid configuration or an unknown --project before
 	// reading origin.
 	if _, err := requestShape(top, s.project); err != nil {

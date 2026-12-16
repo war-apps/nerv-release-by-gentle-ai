@@ -51,10 +51,10 @@ func TestRun_PreflightsEveryTargetBeforeAnyGitWrite(t *testing.T) {
 		want    string
 	}{
 		{"password auth needs sshpass", map[string]string{"environment": "staging", "source": "env"}, []string{"sshpass"}, "sshpass is not on PATH"},
-		{"source infisical needs the CLI", map[string]string{"environment": "staging", "source": "infisical", "infisical_project_id": "p", "infisical_app_path": "/app"},
+		{"source infisical needs the CLI", map[string]string{"environment": "staging", "source": "infisical", "infisical_app_path": "/app"},
 			[]string{"infisical"}, "infisical is not on PATH"},
 		{"key auth needs no sshpass but a key file", map[string]string{"environment": "staging", "ssh_auth": "key"}, []string{"sshpass"}, "config.ssh_key_file is required by ssh_auth key"},
-		{"source infisical needs its project", map[string]string{"environment": "staging", "source": "infisical"}, nil, "config.infisical_project_id and config.infisical_app_path are required"},
+		{"source infisical needs its app path", map[string]string{"environment": "staging", "source": "infisical"}, nil, "config.infisical_app_path is required by source infisical"},
 		{"the environment is required", map[string]string{}, nil, "config.environment is required"},
 	}
 	for _, tt := range tests {

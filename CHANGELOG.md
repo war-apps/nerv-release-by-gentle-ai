@@ -5,6 +5,49 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [2.2.0] - 2026-12-16
+
+### Added
+
+- Configuration scopes: `release.yaml` resolves key by key from the local
+  `.ai-workflow/release.local.yaml` (one user's own, ignored by git
+  through `.ai-workflow/*.local.yaml*`), the repository's
+  `.ai-workflow/release.yaml` and the global `release.yaml`, the base of
+  every initialized repository.
+- `nerv-release config show [--json] [--cwd <dir>]` prints the resolved
+  configuration: values, each key's source and the warnings, secrets
+  redacted.
+- `nerv-release configure --scope global|repo|local` and `--cwd <dir>`
+  save a key to one file; on a terminal in an initialized repository the
+  wizard asks where to save.
+- `nerv-release migrate` moves the personal keys out of an initialized
+  repository's `release.yaml` (copying each to `release.local.yaml` only
+  on a yes at a terminal); `--user` also folds the global `defaults:`
+  block into the top level; `--json` reports whether anything is pending.
+- `nerv-release migrate --skip-personal` leaves the repository's personal
+  keys where they are; nerv migrate passes it when it hands its old
+  release and deploy sections over, then offers the personal keys on a
+  terminal.
+
+### Changed
+
+- `nerv-release install` offers `nerv-release migrate --user` whenever the
+  global `release.yaml` needs it (legacy keys or a `defaults:` block), not
+  only for the old Infisical keys, and the offer now defaults to no
+  (`Migrate <path> now? [y/N]`). `nerv-release upgrade` makes the same
+  offer after upgrading, and a global file the offer cannot read is a
+  warning, never a failed install.
+- A personal key (`scope: user` provider keys, `deploy.servers`,
+  `deploy.instances`) set in the repository file is now ignored with a
+  warning instead of refusing the configuration; it is read from the
+  local and global files only.
+- `nerv-release configure --set` accepts `scope: repo` keys for the
+  global file and the repository file too.
+- A dry run's build is reused only when every layer of the configuration
+  is unchanged.
+
 ## [2.1.0] - 2026-12-04
 
 ### Added

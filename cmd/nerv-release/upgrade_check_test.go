@@ -17,10 +17,27 @@ import (
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/proc"
 )
 
-// serversProc fakes infisical and one server for upgrade-check.
-type serversProc struct{ cmds []proc.Command }
+// testSelfExe is the nerv-release executable the tests name: serversProc
+// runs its source-provider commands in process.
+const testSelfExe = "nerv-release-test"
+
+// serversProc fakes infisical and one server for upgrade-check; a
+// `nerv-release provider ...` command (the source provider) runs in
+// process with the same fakes.
+type serversProc struct {
+	cmds []proc.Command
+	home string
+}
 
 func (p *serversProc) Run(_ context.Context, c proc.Command) (proc.Result, error) {
+	if c.Name == testSelfExe {
+		var out, errOut bytes.Buffer
+		code := run(c.Args, &out, &errOut, options{Home: p.home, DeployProc: p, Stdin: bytes.NewReader(c.Stdin)})
+		if code != 0 {
+			return proc.Result{Stdout: out.Bytes(), Stderr: errOut.Bytes()}, errors.New("exit status 1")
+		}
+		return proc.Result{Stdout: out.Bytes(), Stderr: errOut.Bytes()}, nil
+	}
 	p.cmds = append(p.cmds, c)
 	at := func(flag string) string { return c.Args[slices.Index(c.Args, flag)+1] }
 	switch {
@@ -52,11 +69,11 @@ func upgradeCheckOptions(t *testing.T, global string) (options, *serversProc) {
 			t.Fatal(err)
 		}
 	}
-	p := &serversProc{}
-	return options{Home: home, DeployProc: p}, p
+	p := &serversProc{home: home}
+	return options{Home: home, DeployProc: p, SelfExe: testSelfExe}, p
 }
 
-const keyAuthGlobal = "deploy:\n  providers:\n    ssh-compose:\n      upgrade_source: infisical\n      infisical_project_id: p-1\n      ssh_auth: key\n      ssh_key_file: /k\n" +
+const keyAuthGlobal = "deploy:\n  providers:\n    infisical:\n      project_id: p-1\n    ssh-compose:\n      upgrade_source: infisical\n      ssh_auth: key\n      ssh_key_file: /k\n" +
 	"      upgrade_environments: staging\n"
 
 func TestUpgradeCheck_ReportsFromTheGlobalSettings(t *testing.T) {
@@ -95,7 +112,7 @@ func TestUpgradeCheck_NeedsTheProjectID(t *testing.T) {
 	opts, p := upgradeCheckOptions(t, "")
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"upgrade-check", "--source", "infisical"}, &stdout, &stderr, opts)
-	if code != 1 || !strings.Contains(stderr.String(), "nerv-release configure --set ssh-compose.infisical_project_id=") || len(p.cmds) != 0 {
+	if code != 1 || !strings.Contains(stderr.String(), "nerv-release configure --set infisical.project_id=") || len(p.cmds) != 0 {
 		t.Errorf("exit %d, stderr %q, %d commands", code, stderr.String(), len(p.cmds))
 	}
 }
@@ -157,5 +174,23 @@ func TestUpgradeCheck_EmptyInventoryNamesTheGlobalFile(t *testing.T) {
 	code := run([]string{"upgrade-check"}, &stdout, &stderr, opts)
 	if code != 1 || !strings.Contains(stderr.String(), "no deploy.instances in ") || !strings.Contains(stderr.String(), "release.yaml") {
 		t.Errorf("exit %d, stderr %q", code, stderr.String())
+	}
+}
+
+func TestUpgradeCheckUsageNamesTheInfisicalProviderKeys(t *testing.T) {
+	if !strings.Contains(upgradeCheckUsage, "deploy.providers.infisical (nerv-release configure): project_id and domain") ||
+		strings.Contains(upgradeCheckUsage, "infisical_project_id") {
+		t.Errorf("usage:\n%s", upgradeCheckUsage)
+	}
+}
+
+// A user who upgraded without migrating is told the exact command, never
+// "the project id is not set".
+func TestUpgradeCheck_RefusesMovedInfisicalUserKeys(t *testing.T) {
+	opts, p := upgradeCheckOptions(t, "deploy:\n  providers:\n    ssh-compose:\n      upgrade_source: infisical\n      infisical_project_id: p-1\n")
+	var stdout, stderr bytes.Buffer
+	code := run([]string{"upgrade-check"}, &stdout, &stderr, opts)
+	if code != 1 || !strings.Contains(stderr.String(), "run nerv-release migrate --user") || len(p.cmds) != 0 {
+		t.Errorf("exit %d, stderr %q, %d commands", code, stderr.String(), len(p.cmds))
 	}
 }

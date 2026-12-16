@@ -46,6 +46,11 @@ type Config struct {
 	// Personal are the keys under Sections that Scalar still reads from
 	// the user file (LoadPersonal); the zero value has none.
 	Personal Personal
+	// Sections, for a layered Config (LoadLayered), are the top-level
+	// sections (release, deploy) the repository file declares: a section
+	// only the global or local file sets is not configured for this
+	// repository. nil (Load) means the documents are the files themselves.
+	Sections map[string]bool
 }
 
 // Load reads the project file of repoRoot (when not empty) and, when

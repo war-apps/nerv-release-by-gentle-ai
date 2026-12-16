@@ -25,7 +25,8 @@ version computation, builds and deploys, independent of
 [nerv](https://github.com/war-apps/nerv-by-gentle-ai). It installs and works
 on a machine with no nerv at all, Windows included.
 
-`nerv-release` carries nerv's own `release` plugin, its 6 providers and the
+`nerv-release` carries nerv's own `release` plugin, its 6 providers (plus
+the optional Infisical source provider) and the
 Go release engine out as a standalone tool, so a repository can compute
 its next version, build, test, package and deploy it without pulling in
 the rest of the NERV workflow.
@@ -40,7 +41,8 @@ the rest of the NERV workflow.
 - Per provider: `gh` with a `gh auth login` session (`release-github`),
   `bash` and `git` (`release-script`), `docker` and `ssh`
   (`release-ssh-compose`), plus `sshpass` for `ssh_auth: password` and
-  the `infisical` CLI for `source: infisical`. A deploy's preflight
+  the `infisical` CLI and the optional `release-infisical` provider for
+  `source: infisical`. A deploy's preflight
   refuses a missing tool before anything is pushed.
 - Go 1.26 only to build from source.
 
@@ -78,11 +80,21 @@ same way as the shell installer.
 marketplace at `~/.nerv-release/marketplace` (core `release` plugin plus
 its 6 provider plugins: `release-bash`, `release-conventional-commits`,
 `release-docker-compose`, `release-github`, `release-script`,
-`release-ssh-compose`) and registers it with Claude Code. Every provider
+`release-ssh-compose`; the optional `release-infisical` only when
+activated) and registers it with Claude Code. Every provider
 that was already enabled as `<name>@nerv` is carried over, every
 provider already enabled as `<name>@nerv-release` is refreshed, and on a
 machine with neither (a fresh install) every provider this build bundles
-is installed. When nerv's own `release@nerv` or one of its providers is
+is installed, the optional ones excepted. The Infisical source provider
+(`release-infisical`: `source: infisical` and `upgrade_source:
+infisical`, read with `infisical export --expand=true`) is asked on a
+terminal (`Activate the Infisical source provider? [y/N]`), set with
+`--with-provider infisical` / `--without-provider infisical`, and
+activated without asking when the global `release.yaml` already uses
+Infisical. When the global `release.yaml` still needs `nerv-release migrate
+--user` (old `ssh-compose` Infisical keys, other legacy keys, or a
+`defaults:` block), install offers it (`[y/N]` on a terminal, the command
+to run otherwise). When nerv's own `release@nerv` or one of its providers is
 enabled, it is disabled only after a successful install, and no other
 nerv plugin is ever touched. On a terminal it then offers the
 `nerv-release configure` wizard (`--no-configure` skips the offer). When
@@ -133,7 +145,7 @@ Engine commands:
   setup --import [--force] [--dry-run]
                          Import a semantic-release configuration into the
                          release: section (see "nerv-release setup --help")
-  migrate [--cwd <dir>] [--user] [--dry-run]
+  migrate [--cwd <dir>] [--user] [--dry-run] [--json]
                          Convert the legacy release and deploy sections nerv
                          moved into release.yaml (see "nerv-release migrate --help")
 
@@ -142,8 +154,11 @@ Tool commands:
                          Install nerv-release (see "nerv-release install --help")
   upgrade [--alpha | --rc]
                          Replace this binary with the newest release
-  configure [--print] [--json] [--set k=v] [--answers f]
+  configure [--print] [--json] [--set k=v] [--scope global|repo|local] [--cwd <dir>] [--answers f]
                          Configure nerv-release (see "nerv-release configure --help")
+  config show [--json] [--cwd <dir>]
+                         Print the resolved configuration (global, repository
+                         and local layers), each key's source and warnings
   init [--import] [--none]
                          Write this repository's release.yaml (see
                          "nerv-release init --help")
@@ -199,7 +214,7 @@ Key flags of the engine commands (each also takes `--cwd <dir>`):
 |---|---|
 | `version next` | `--branch`, `--project`, `--offline` (local tags and notes only), `--format text\|json\|env` |
 | `build` | `--dry-run` (run the pipeline, write no artifact), `--expect <project>=<version>` (repeatable; refuse any other version), `--yes` (no confirmation), `--version <semver>` (override the computed one), `--force` (replace an existing artifact), `--branch`, `--project`, `--json` |
-| `migrate` | `--dry-run` (print the plan, write nothing), `--user` (also the global release.yaml) |
+| `migrate` | `--dry-run` (print the plan, write nothing), `--user` (also the global release.yaml, its `defaults:` block folded into the top level), `--json` (whether anything is pending; write nothing) |
 | `deploy` | `--artifact <dir>` (required), `--dry-run` (prepare and show the steps, push nothing), `--rebase` (re-apply on a moved origin branch), `--target <name>` (repeatable), `--yes`, `--json` |
 
 A typical flow rehearses first, then runs exactly what the rehearsal
@@ -272,12 +287,20 @@ the deploy steps and re-runs).
 
 ## Configuration
 
-`nerv-release` reads two YAML files, each holding the same `release:`
-and `deploy:` sections:
+`nerv-release` reads up to three YAML files, each holding the same
+`release:` and `deploy:` sections, and resolves them key by key, highest
+first: mappings merge, a scalar or a list replaces the lower layer's whole.
+The repository and local files apply only in an initialized repository
+(one holding `.ai-workflow/release.yaml`); elsewhere only the global file
+is read.
 
-- **Repository** — `.ai-workflow/release.yaml` at the repository root.
-  Project values win over the global file, except personal (user-scope)
-  provider keys, which only the global file may set.
+- **Local** — `.ai-workflow/release.local.yaml`, this user's own settings
+  for one repository. Git ignores it (`nerv-release configure --scope
+  local` adds `.ai-workflow/*.local.yaml*` to `.gitignore`), and a local
+  file git tracks, or one that is a symlink, is refused.
+- **Repository** — `.ai-workflow/release.yaml` at the repository root,
+  shared through git. A personal key it sets is ignored with a warning
+  (`nerv-release migrate` offers to move it).
 - **Global** — `ai-workflow/release.yaml` in the user configuration
   directory: `$XDG_CONFIG_HOME/ai-workflow/release.yaml` on Linux
   (`~/.config` when unset), `~/Library/Application Support/ai-workflow/release.yaml`
@@ -286,9 +309,20 @@ and `deploy:` sections:
   block (the seed `nerv-release init` and the setup commands use) and
   every provider key a manifest marks `scope: user`: today
   `release-ssh-compose`'s `ssh_auth`, `ssh_key_file`, `ssh_known_hosts`,
-  `ssh_connect_timeout`, `infisical_project_id`,
-  `infisical_domain`, `plink_path` and `allow_local`. Every other key is
-  repository scope.
+  `ssh_connect_timeout`, `plink_path` and `allow_local`, and
+  `release-infisical`'s `project_id` and `domain`
+  (`deploy.providers.infisical.`), plus the deploy inventory
+  (`deploy.servers`, `deploy.instances`). These personal keys are read
+  from the local and global files only. Every other key is repository
+  scope, and the global file is its base in every initialized repository.
+
+`nerv-release config show --json` prints the resolved configuration:
+`values`, the layer each key came from (`sources`: `global`, `repo` or
+`local`) and the `warnings`, with secrets redacted. `nerv-release
+configure --set <provider>.<key>=<value> --scope global|repo|local`
+saves a key to one file (`--cwd <dir>` names the repository); a personal
+key is refused for `--scope repo`. On a terminal in an initialized
+repository the wizard asks `Save to: [g]lobal, [l]ocal (only me) [g]`.
 
 A minimal repository file:
 
@@ -394,7 +428,7 @@ the same command again.
   it, `<file>.bak-migrate-<timestamp>`), nothing already in today's
   shape is overwritten, and a second run changes nothing. The personal
   `release-ssh-compose` settings of a `pipeline:` (`ssh_auth`,
-  `ssh_key_file`, `ssh_known_hosts`, `infisical_domain`, ...) are never
+  `ssh_key_file`, `ssh_known_hosts`, the Infisical domain, ...) are never
   moved to the global `release.yaml`, even with `--user`: a repository
   must not set them for all your repositories. Each one is dropped and
   printed with the command that sets it, to run if you trust the

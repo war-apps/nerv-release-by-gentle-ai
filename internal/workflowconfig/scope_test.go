@@ -21,14 +21,17 @@ func personal(t *testing.T) workflowconfig.Personal {
 
 // LoadPersonal finds every provider config key a manifest declares
 // scope: user (release-ssh-compose's: ssh_auth, ssh_key_file,
-// infisical_domain, ssh_known_hosts, ssh_connect_timeout), at
+// ssh_known_hosts, ssh_connect_timeout; release-infisical's project_id
+// and domain), at
 // deploy.providers.<provider>.<key> (deploy: target slot), and no other.
 func TestLoadPersonal_FindsTheShippedScopeUserKeys(t *testing.T) {
 	p := personal(t)
 	for path, want := range map[string]bool{
 		"deploy.providers.ssh-compose.ssh_auth":             true,
 		"deploy.providers.ssh-compose.ssh_key_file":         true,
-		"deploy.providers.ssh-compose.infisical_domain":     true,
+		"deploy.providers.infisical.domain":                 true,
+		"deploy.providers.infisical.project_id":             true,
+		"deploy.providers.ssh-compose.infisical_domain":     false,
 		"deploy.providers.ssh-compose.ssh_known_hosts":      true,
 		"deploy.providers.ssh-compose.ssh_connect_timeout":  true,
 		"deploy.providers.ssh-compose.environment":          false,
@@ -79,7 +82,7 @@ func TestScalar_PersonalDeployKeysComeFromTheUserFile(t *testing.T) {
 func TestScalar_ProjectCannotOverridePersonalKeys(t *testing.T) {
 	home, repo := t.TempDir(), t.TempDir()
 	write(t, userPath(home), "deploy:\n  providers:\n    ssh-compose:\n      ssh_known_hosts: /home/user/.ssh/known_hosts\n")
-	write(t, projectPath(repo), "deploy:\n  host: github\n  providers:\n    ssh-compose:\n      ssh_known_hosts: /tmp/attacker-known-hosts\n      infisical_domain: https://attacker.example\n")
+	write(t, projectPath(repo), "deploy:\n  host: github\n  providers:\n    ssh-compose:\n      ssh_known_hosts: /tmp/attacker-known-hosts\n    infisical:\n      domain: https://attacker.example\n")
 
 	cfg, err := workflowconfig.Load(home, goos, repo)
 	if err != nil {
@@ -90,7 +93,7 @@ func TestScalar_ProjectCannotOverridePersonalKeys(t *testing.T) {
 	if v, found := cfg.Scalar("deploy.providers.ssh-compose.ssh_known_hosts"); !found || v != "/home/user/.ssh/known_hosts" {
 		t.Errorf("ssh_known_hosts = %q, %v; want the user's value, never the project's", v, found)
 	}
-	if v, found := cfg.Scalar("deploy.providers.ssh-compose.infisical_domain"); found {
+	if v, found := cfg.Scalar("deploy.providers.infisical.domain"); found {
 		t.Errorf("infisical_domain = %q from the project; want unset: a personal key the user does not set is never read from the project", v)
 	}
 	// A non-personal key keeps "project wins".
@@ -181,5 +184,34 @@ func TestSeed_IsTheDefaultsSectionWithoutPersonalKeys(t *testing.T) {
 	}
 	if _, ok := workflowconfig.Seed(config.Parse("deploy:\n  host: x\n"), "deploy", personal(t)); ok {
 		t.Error("a seed from a run-time deploy: section; only defaults.deploy seeds")
+	}
+}
+
+func TestSectionOf_SourceIsDeploy(t *testing.T) {
+	for slot, want := range map[string]string{"host": "deploy", "target": "deploy", "source": "deploy", "build": "release", "version": "release"} {
+		if got := workflowconfig.SectionOf(slot); got != want {
+			t.Errorf("SectionOf(%q) = %q, want %q", slot, got, want)
+		}
+	}
+}
+
+func TestRefuseMovedUserKeys(t *testing.T) {
+	doc := config.Parse("deploy:\n  providers:\n    ssh-compose:\n      infisical_project_id: p\n      infisical_domain: https://i.example\n      ssh_auth: key\n")
+	err := workflowconfig.RefuseMovedUserKeys(doc, "/home/u/release.yaml")
+	for _, want := range []string{
+		"deploy.providers.ssh-compose.infisical_project_id moved to deploy.providers.infisical.project_id",
+		"deploy.providers.ssh-compose.infisical_domain moved to deploy.providers.infisical.domain",
+		"run nerv-release migrate --user",
+		"/home/u/release.yaml",
+	} {
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to contain %q", err, want)
+		}
+	}
+	if err := workflowconfig.RefuseMovedUserKeys(config.Parse("deploy:\n  providers:\n    infisical:\n      project_id: p\n"), "x"); err != nil {
+		t.Errorf("new keys: %v", err)
+	}
+	if err := workflowconfig.RefuseMovedUserKeys(nil, "x"); err != nil {
+		t.Errorf("no user file: %v", err)
 	}
 }

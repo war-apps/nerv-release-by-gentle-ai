@@ -7,14 +7,18 @@
 # infisical for source infisical); publish loads the artifact's image
 # tars and pushes its images (docker login to the registry first); deploy
 # reads the environment's deploy data (the NERV_DEPLOY_<ENVIRONMENT>_<KEY>
-# variables, or Infisical with the infisical CLI) and updates the
-# container over SSH with the host's compose script; verify checks that
-# it is healthy and labelled with the version.
+# variables, the global inventory, or Infisical through the optional
+# release-infisical source provider, whose project_id and domain are its
+# own personal keys) and updates the container over SSH with the host's
+# compose script; verify checks that it is healthy and labelled with the
+# version.
 #
 # Ported from nerv's plugins/release-ssh-compose/provider.yaml for U3's
 # config layer (its scope: user keys: ssh_auth, ssh_key_file,
-# infisical_project_id, infisical_domain, ssh_known_hosts,
-# ssh_connect_timeout). With source infisical the server keys come from
+# ssh_known_hosts, ssh_connect_timeout). A scope: user key is personal:
+# read from the local release.local.yaml or the global release.yaml,
+# never from the repository file. With source infisical the server
+# keys come from
 # /_servers/<DOCKER_DEPLOY_HOST>/ when the app folder names one. The deploy run
 # itself (preflight/publish/deploy/verify, internal/deployrun) is U4.
 name: ssh-compose
@@ -32,23 +36,15 @@ config:
     scope: repo
     type: string
     default: config
-    prompt: Where the deploy data comes from (config, your global release.yaml's deploy.servers and deploy.instances; env; or infisical)
+    prompt: Where the deploy data comes from (config, the deploy.servers and deploy.instances of your local or global release.yaml; env; or infisical)
   - key: app
     scope: repo
     type: string
     prompt: The application of deploy.instances.<environment> this target updates (source config)
-  - key: infisical_project_id
-    scope: user
-    type: string
-    prompt: The Infisical project id (source infisical)
   - key: infisical_app_path
     scope: repo
     type: string
-    prompt: The application's Infisical folder, such as /my-app (source infisical)
-  - key: infisical_domain
-    scope: user
-    type: string
-    prompt: The Infisical URL (empty uses the CLI session's)
+    prompt: The application's Infisical folder, such as /my-app (source infisical; read by the release-infisical source provider)
   - key: ssh_auth
     scope: user
     type: string

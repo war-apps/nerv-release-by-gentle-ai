@@ -2,8 +2,6 @@ package deploy
 
 import (
 	"context"
-	"errors"
-	"slices"
 	"strings"
 	"testing"
 
@@ -44,47 +42,6 @@ func TestEnvSource_ReadsTheNamespacedVariables(t *testing.T) {
 	}
 	if d["DOCKER_SSH_HOST"] != "10.0.0.10" || d["DOCKER_SSH_PASS"] != "s3cr3t" || d["DOCKER_CONTAINER_VARIANT"] != "blue" || len(d) != 3 {
 		t.Errorf("data %v", d)
-	}
-}
-
-func TestInfisicalSource_ReadsTheRootAndTheAppFolder(t *testing.T) {
-	f := &fakeProc{answer: func(c proc.Command) (proc.Result, error) {
-		path := c.Args[slices.Index(c.Args, "--path")+1]
-		switch path {
-		case "/":
-			return proc.Result{Stdout: []byte(`[{"key":"DOCKER_SSH_HOST","value":"10.0.0.126"},{"key":"DOCKER_SSH_PASS","value":"pw"},{"key":"DOCKER_IMAGE","value":"ignored at the root"}]`)}, nil
-		case "/acme-api":
-			return proc.Result{Stdout: []byte(`[{"key":"DOCKER_CONTAINER_NAME","value":"acme-api"},{"key":"DOCKER_IMAGE_VERSION","value":"alpha"},{"key":"DOCKER_SSH_HOST","value":"ignored in the app"}]`)}, nil
-		}
-		return proc.Result{}, errors.New("unexpected path")
-	}}
-	src := InfisicalSource{Proc: f, ProjectID: "p-1", AppPath: "/acme-api", Domain: "https://infisical.example", Env: []string{"HOME=/h"}}
-	d, err := src.Read(context.Background(), "development")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if d["DOCKER_SSH_HOST"] != "10.0.0.126" || d["DOCKER_SSH_PASS"] != "pw" || d["DOCKER_CONTAINER_NAME"] != "acme-api" || d["DOCKER_IMAGE_VERSION"] != "alpha" || d["DOCKER_IMAGE"] != "" {
-		t.Errorf("data %v", d)
-	}
-	want := []string{"export", "--silent", "--env", "development", "--path", "/", "--projectId", "p-1", "--format", "json",
-		"--include-imports=false", "--expand=false", "--secret-overriding=false", "--domain", "https://infisical.example"}
-	// The app folder is read first (its DOCKER_DEPLOY_HOST picks the host
-	// folder), then the root.
-	if len(f.cmds) != 2 || f.cmds[1].Name != "infisical" || !slices.Equal(f.cmds[1].Args, want) || !slices.Equal(f.cmds[1].Env, []string{"HOME=/h"}) {
-		t.Errorf("commands %+v", f.cmds)
-	}
-}
-
-func TestInfisicalSource_FailureNamesTheFolderWithoutOutput(t *testing.T) {
-	f := &fakeProc{answer: func(c proc.Command) (proc.Result, error) {
-		return proc.Result{Stdout: []byte(`[{"key":"DOCKER_SSH_PASS","value":"leak"}]`), Stderr: []byte("error: environment not found")}, errors.New("exit status 1")
-	}}
-	_, err := InfisicalSource{Proc: f, ProjectID: "p", AppPath: "/app"}.Read(context.Background(), "staging")
-	if err == nil || !strings.Contains(err.Error(), "staging") || !strings.Contains(err.Error(), "environment not found") || strings.Contains(err.Error(), "leak") {
-		t.Errorf("err = %v", err)
-	}
-	if slices.Contains(f.cmds[0].Args, "--domain") {
-		t.Error("no --domain without infisical.domain: the CLI session's own")
 	}
 }
 
