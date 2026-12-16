@@ -9,8 +9,10 @@ import (
 	"io"
 	"io/fs"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
 	"github.com/war-apps/nerv-kit-by-gentle-ai/layered"
@@ -238,7 +240,7 @@ func (m personalMove) apply(ctx context.Context, dryRun bool, stdout io.Writer, 
 		var confirm func(key, value string) (bool, error)
 		if opts.IsTerminal != nil && opts.IsTerminal() && opts.Stdin != nil {
 			confirm = func(key, value string) (bool, error) {
-				fmt.Fprintf(stdout, "%s is personal and the repository sets it to %s: copy it to your release.local.yaml? [y/N]: ", key, value)
+				fmt.Fprintf(stdout, "%s is personal and the repository sets it to %s: copy it to your release.local.yaml? [y/N]: ", terminalText(key), terminalText(value))
 				line, ok := readAnswer(opts.Stdin)
 				if !ok && strings.TrimSpace(line) == "" {
 					return false, errors.New("input closed: nothing written")
@@ -260,16 +262,41 @@ func (m personalMove) apply(ctx context.Context, dryRun bool, stdout io.Writer, 
 		}
 		key := c.Key[strings.LastIndex(c.Key, ".")+1:]
 		name := m.providers[key]
-		if name == "" {
-			continue
+		switch {
+		case name == "":
+		case !printable(c.From):
+			fmt.Fprintf(stdout, "  %s is personal in a deploy target and holds control characters: set it by hand if you trust the repository\n",
+				terminalText(c.Key))
+		default:
+			fmt.Fprintf(stdout, "  %s is personal in a deploy target; to keep it, run: nerv-release configure --scope local --set %s\n",
+				terminalText(c.Key), shellWord(name+"."+key+"="+c.From))
 		}
-		fmt.Fprintf(stdout, "  %s is personal in a deploy target; to keep it, run: nerv-release configure --scope local --set %s\n",
-			c.Key, shellWord(name+"."+key+"="+c.From))
 	}
 	if rep.Backup != "" {
 		fmt.Fprintf(stdout, "Backup: %s\n", rep.Backup)
 	}
 	return nil
+}
+
+// printable reports whether s has only printable characters (spaces
+// included), so it can reach a terminal as it is.
+func printable(s string) bool {
+	for _, r := range s {
+		if !unicode.IsPrint(r) && r != ' ' {
+			return false
+		}
+	}
+	return true
+}
+
+// terminalText is s as it may be printed: quoted (its control characters
+// escaped) when it holds any, so a repository's value never drives the
+// user's terminal.
+func terminalText(s string) string {
+	if printable(s) {
+		return s
+	}
+	return strconv.Quote(s)
 }
 
 // shellWord is s quoted for a POSIX shell when it needs it.
@@ -311,7 +338,7 @@ func foldAsk(stdout io.Writer, opts options) func(key, top, def string) (bool, e
 		return nil
 	}
 	return func(key, top, def string) (bool, error) {
-		fmt.Fprintf(stdout, "defaults.%s is %s, the top level has %s: keep [t]op-level or use [d]efaults? [t]: ", key, def, top)
+		fmt.Fprintf(stdout, "defaults.%s is %s, the top level has %s: keep [t]op-level or use [d]efaults? [t]: ", terminalText(key), terminalText(def), terminalText(top))
 		line, ok := readAnswer(opts.Stdin)
 		if !ok && strings.TrimSpace(line) == "" {
 			return false, errors.New("input closed: nothing written")
@@ -325,10 +352,10 @@ func foldAsk(stdout io.Writer, opts options) func(key, top, def string) (bool, e
 func printMigrateChanges(stdout io.Writer, rep layered.MigrateReport) {
 	for _, c := range rep.Changes {
 		if c.To == "" {
-			fmt.Fprintf(stdout, "  %s %s: %s\n", c.Action, c.Key, c.From)
+			fmt.Fprintf(stdout, "  %s %s: %s\n", c.Action, terminalText(c.Key), terminalText(c.From))
 			continue
 		}
-		fmt.Fprintf(stdout, "  %s %s: %s -> %s\n", c.Action, c.Key, c.From, c.To)
+		fmt.Fprintf(stdout, "  %s %s: %s -> %s\n", c.Action, terminalText(c.Key), terminalText(c.From), terminalText(c.To))
 	}
 }
 

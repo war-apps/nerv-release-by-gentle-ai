@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strings"
 	"testing"
 )
 
@@ -71,4 +72,21 @@ func TestMigrateRepo_UninitializedSkips(t *testing.T) {
 	if w.exists(releaseLocalRel) {
 		t.Error("a local file was written in an uninitialized repository")
 	}
+}
+
+// A repository value with control characters (a terminal escape sequence)
+// is printed quoted, never raw, in the prompt, the list and the hint.
+func TestMigrateRepo_EscapesControlCharacters(t *testing.T) {
+	repo := "deploy:\n  host: github\n  providers:\n    ssh-compose:\n      ssh_key_file: \"id\\e[2Jlab\"\n  targets:\n    - name: lab\n      provider: ssh-compose\n      config:\n        ssh_key_file: \"t\\e]0;x\\a\"\n"
+	w := newMigrateWorld(t, "", map[string]string{releaseYAMLRel: repo})
+
+	code, out, stderr := w.migrateAtTerminal("n\n")
+	if code != 0 {
+		t.Fatalf("exit %d, stderr %s", code, stderr)
+	}
+	if strings.ContainsAny(out, "\x1b\a") {
+		t.Errorf("stdout carries raw control characters: %q", out)
+	}
+	containsAll(t, "stdout", out, `"id\x1b[2Jlab"`)
+	containsNone(t, "stdout", out, "--set ssh-compose.ssh_key_file=")
 }
