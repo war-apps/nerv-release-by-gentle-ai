@@ -73,6 +73,10 @@ Flags:
   --dry-run      Print what would change; write nothing
   --json         Print whether anything is pending, as JSON ({"pending",
                  "changes", "notes", "warnings"}); write nothing
+  --skip-personal
+                 Leave the repository's personal keys where they are (nerv
+                 migrate passes it when it runs nerv-release migrate with
+                 no terminal, then offers that step on its own)
   --cwd <dir>    A directory inside the repository (default ".")
 
 Exit codes: 0 migrated, nothing to migrate, or a dry run; 1 refused (a
@@ -89,6 +93,7 @@ func runMigrate(args []string, stdout, stderr io.Writer, opts options) int {
 	user := fs.Bool("user", false, "")
 	dryRun := fs.Bool("dry-run", false, "")
 	asJSON := fs.Bool("json", false, "")
+	skipPersonal := fs.Bool("skip-personal", false, "")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprint(stdout, migrateUsage)
@@ -99,7 +104,7 @@ func runMigrate(args []string, stdout, stderr io.Writer, opts options) int {
 	if fs.NArg() > 0 {
 		return migrateUsageError(stderr, fmt.Sprintf("unexpected argument %q", fs.Arg(0)))
 	}
-	err := migrate(context.Background(), *cwd, *user, *dryRun, *asJSON, stdout, opts)
+	err := migrate(context.Background(), *cwd, *user, *dryRun, *asJSON, *skipPersonal, stdout, opts)
 	if err == nil {
 		return 0
 	}
@@ -112,7 +117,7 @@ func migrateUsageError(stderr io.Writer, problem string) int {
 	return 2
 }
 
-func migrate(ctx context.Context, cwd string, user, dryRun, asJSON bool, stdout io.Writer, opts options) error {
+func migrate(ctx context.Context, cwd string, user, dryRun, asJSON, skipPersonal bool, stdout io.Writer, opts options) error {
 	o := legacymigrate.Options{ExtensionsFS: extensionsFS(opts)}
 	top, err := gitTopLevel(ctx, opts.Runner, cwd)
 	switch {
@@ -142,7 +147,7 @@ func migrate(ctx context.Context, cwd string, user, dryRun, asJSON bool, stdout 
 		}
 	}
 	var personal personalMove
-	if o.RepoRoot != "" {
+	if o.RepoRoot != "" && !skipPersonal {
 		if personal, err = planPersonalMove(ctx, cwd, opts); err != nil {
 			return err
 		}

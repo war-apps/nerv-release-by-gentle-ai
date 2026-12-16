@@ -90,3 +90,18 @@ func TestMigrateRepo_EscapesControlCharacters(t *testing.T) {
 	containsAll(t, "stdout", out, `"id\x1b[2Jlab"`)
 	containsNone(t, "stdout", out, "--set ssh-compose.ssh_key_file=")
 }
+
+// --skip-personal leaves the personal keys in the repository file (nerv
+// migrate's hand-off runs with no terminal, and would drop them unasked).
+func TestMigrateRepo_SkipPersonalLeavesThem(t *testing.T) {
+	w := newMigrateWorld(t, "", map[string]string{releaseYAMLRel: personalRepo})
+
+	out := w.mustMigrate("--skip-personal")
+	containsNone(t, "stdout", out, "drop deploy.")
+	if got := w.read(releaseYAMLRel); got != personalRepo {
+		t.Errorf("repository file changed:\n%s", got)
+	}
+	if got := decodeMigrateJSON(t, w.mustMigrate("--json", "--skip-personal")); got.Pending {
+		t.Errorf("--json --skip-personal = %+v, want nothing pending", got)
+	}
+}

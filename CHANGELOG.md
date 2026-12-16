@@ -34,6 +34,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   offer after upgrading, and a global file the offer cannot read is a
   warning, never a failed install.
 
+- `nerv-release migrate --skip-personal` leaves the repository's personal
+  keys where they are; nerv migrate passes it when it runs nerv-release
+  migrate with no terminal.
+
 - A personal key (`scope: user` provider keys, `deploy.servers`,
   `deploy.instances`) set in the repository file is now ignored with a
   warning instead of refusing the configuration; it is read from the
