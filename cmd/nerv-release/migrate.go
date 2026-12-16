@@ -41,6 +41,13 @@ Converts the legacy release and deploy sections of .ai-workflow/release.yaml
   .ai-workflow/providers/deploy-<name>
                               moves to release-<name> (extension: release)
 
+Then, in a repository initialized for nerv-release, the personal keys
+(scope: user provider keys and the deploy inventory) leave the
+repository's release.yaml: at a terminal each one is copied to your
+.ai-workflow/release.local.yaml (git-ignored) only on a yes; a personal
+key inside a deploy target is reported with the nerv-release configure
+--scope local command that sets it.
+
 What has no equivalent is listed under "Check by hand". A key already set
 in today's shape is kept and reported, never overwritten. The personal
 release-ssh-compose settings of a pipeline: (ssh_auth, ssh_key_file, ...)
@@ -128,17 +135,120 @@ func migrate(ctx context.Context, cwd string, user, dryRun bool, stdout io.Write
 			return err
 		}
 	}
-	if !p.Empty() || len(fold.Changes) == 0 {
+	var personal personalMove
+	if o.RepoRoot != "" {
+		if personal, err = planPersonalMove(ctx, cwd, opts); err != nil {
+			return err
+		}
+	}
+	if !p.Empty() || (len(fold.Changes) == 0 && len(personal.plan.Changes) == 0) {
 		if err := applyMigration(p, dryRun, stdout); err != nil {
 			return err
 		}
 	} else if text := legacymigrate.Render(p); text != "" {
 		fmt.Fprint(stdout, text)
 	}
+	if len(personal.plan.Changes) > 0 {
+		if err := personal.apply(ctx, dryRun, stdout, opts); err != nil {
+			return err
+		}
+	}
 	if len(fold.Changes) == 0 {
 		return nil
 	}
 	return foldUserDefaults(o.UserPath, fold, dryRun, stdout, opts)
+}
+
+// personalMove is the repository's personal keys clean-up: what a dry run
+// of layered.MovePersonal reports (plan), on the layers and rules it uses.
+type personalMove struct {
+	paths     layered.Paths
+	rules     layered.Rules
+	providers map[string]string
+	plan      layered.MigrateReport
+}
+
+// planPersonalMove computes, without writing, which personal keys the
+// repository's release.yaml sets; an uninitialized repository has none.
+func planPersonalMove(ctx context.Context, cwd string, opts options) (personalMove, error) {
+	home, _ := resolveHome(opts.Home) // only the global path needs it
+	paths, err := workflowconfig.LayeredPaths(ctx, opts.Runner, home, runtime.GOOS, cwd)
+	if err != nil || paths.Repo == "" {
+		return personalMove{}, err
+	}
+	fsys := extensionsFS(opts)
+	personal, err := workflowconfig.LoadPersonal(fsys)
+	if err != nil {
+		return personalMove{}, err
+	}
+	targets, err := workflowconfig.TargetUserKeys(fsys)
+	if err != nil {
+		return personalMove{}, err
+	}
+	providers, err := workflowconfig.TargetUserKeyProviders(fsys)
+	if err != nil {
+		return personalMove{}, err
+	}
+	m := personalMove{paths: paths, rules: workflowconfig.Rules(personal, targets), providers: providers}
+	m.plan, err = layered.MovePersonal(ctx, opts.Runner, paths, m.rules, time.Now(), true, nil)
+	if errors.Is(err, layered.ErrNotInitialized) {
+		return personalMove{}, nil
+	}
+	return m, err
+}
+
+// apply removes the personal keys from the repository's release.yaml
+// (after the legacy conversion wrote it), copying each one to
+// release.local.yaml only on a yes at a terminal. A key inside a deploy
+// target is reported with the command that sets it locally.
+func (m personalMove) apply(ctx context.Context, dryRun bool, stdout io.Writer, opts options) error {
+	rep := m.plan
+	if dryRun {
+		fmt.Fprintf(stdout, "\nnerv-release migrate: dry run: it would remove these personal keys from %s:\n", m.paths.Repo)
+	} else {
+		var confirm func(key, value string) (bool, error)
+		if opts.IsTerminal != nil && opts.IsTerminal() && opts.Stdin != nil {
+			confirm = func(key, value string) (bool, error) {
+				fmt.Fprintf(stdout, "%s is personal and the repository sets it to %s: copy it to your release.local.yaml? [y/N]: ", key, value)
+				line, ok := readAnswer(opts.Stdin)
+				if !ok && strings.TrimSpace(line) == "" {
+					return false, errors.New("input closed: nothing written")
+				}
+				answer := strings.ToLower(strings.TrimSpace(line))
+				return answer == "y" || answer == "yes", nil
+			}
+		}
+		var err error
+		if rep, err = layered.MovePersonal(ctx, opts.Runner, m.paths, m.rules, time.Now(), false, confirm); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "\nnerv-release migrate: removed these personal keys from %s:\n", m.paths.Repo)
+	}
+	printMigrateChanges(stdout, rep)
+	for _, c := range rep.Changes {
+		if c.Action != layered.Report {
+			continue
+		}
+		key := c.Key[strings.LastIndex(c.Key, ".")+1:]
+		name := m.providers[key]
+		if name == "" {
+			continue
+		}
+		fmt.Fprintf(stdout, "  %s is personal in a deploy target; to keep it, run: nerv-release configure --scope local --set %s\n",
+			c.Key, shellWord(name+"."+key+"="+c.From))
+	}
+	if rep.Backup != "" {
+		fmt.Fprintf(stdout, "Backup: %s\n", rep.Backup)
+	}
+	return nil
+}
+
+// shellWord is s quoted for a POSIX shell when it needs it.
+func shellWord(s string) string {
+	if s != "" && !strings.ContainsAny(s, " \t\n'\"$`\\;&|<>()*?[]{}~#!") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // foldUserDefaults folds the global release.yaml's defaults: block (no

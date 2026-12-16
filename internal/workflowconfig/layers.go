@@ -29,14 +29,35 @@ var inventoryKeys = []string{"deploy.servers", "deploy.instances"}
 // provider of fsys: the keys a deploy.targets[] item's config: must not
 // set from the repository.
 func TargetUserKeys(fsys fs.FS) ([]string, error) {
+	var keys []string
+	err := eachTargetUserKey(fsys, func(_, key string) { keys = append(keys, key) })
+	return keys, err
+}
+
+// TargetUserKeyProviders maps each scope: user config key of a target
+// provider of fsys to the provider's name (the first one, when several
+// declare it): the name nerv-release configure --set <provider>.<key>
+// takes.
+func TargetUserKeyProviders(fsys fs.FS) (map[string]string, error) {
+	providers := map[string]string{}
+	err := eachTargetUserKey(fsys, func(name, key string) {
+		if _, ok := providers[key]; !ok {
+			providers[key] = name
+		}
+	})
+	return providers, err
+}
+
+// eachTargetUserKey calls fn with the name and every scope: user config
+// key of each target provider of fsys, in directory order.
+func eachTargetUserKey(fsys fs.FS, fn func(provider, key string)) error {
 	if fsys == nil {
-		return nil, nil
+		return nil
 	}
 	entries, err := fs.ReadDir(fsys, ".")
 	if err != nil {
-		return nil, fmt.Errorf("listing providers: %w", err)
+		return fmt.Errorf("listing providers: %w", err)
 	}
-	var keys []string
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -46,18 +67,18 @@ func TargetUserKeys(fsys fs.FS) ([]string, error) {
 		}
 		prov, _, err := provider.LoadProvider(fsys, e.Name())
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if prov.Slot != "target" {
 			continue
 		}
 		for _, c := range prov.Config {
 			if c.Scope == "user" {
-				keys = append(keys, c.Key)
+				fn(prov.Name, c.Key)
 			}
 		}
 	}
-	return keys, nil
+	return nil
 }
 
 // Rules marks the personal keys of release.yaml for the kit's resolver:
