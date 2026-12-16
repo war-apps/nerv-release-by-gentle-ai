@@ -7,7 +7,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-16
+
+### Breaking changes
+
+- The Infisical keys moved from `ssh-compose` to the new `infisical`
+  provider: `deploy.providers.ssh-compose.infisical_project_id` and
+  `infisical_domain` are now `deploy.providers.infisical.project_id` and
+  `domain`, personal keys. A global `release.yaml` still holding the old
+  keys is refused with the migrate command (`nerv-release migrate
+  --user`); a repository setting them is refused as a moved personal key,
+  and `infisical_app_path` on a target whose source is not `infisical` is
+  refused as dead configuration.
+
 ### Added
+
+- The optional `release-infisical` source provider reads the Infisical
+  layout (`source: infisical` targets and `upgrade_source: infisical`).
+  `nerv-release install` asks for it on a terminal (`Activate the
+  Infisical source provider? [y/N]`), sets it with `--with-provider
+  infisical` / `--without-provider infisical`, and activates it without
+  asking when the global `release.yaml` already uses Infisical.
+  `upgrade-check` and the deploy read Infisical through it.
 
 - Configuration scopes: `release.yaml` resolves key by key from the local
   `.ai-workflow/release.local.yaml` (one user's own, ignored by git
@@ -24,6 +45,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   repository's `release.yaml` (copying each to `release.local.yaml` only
   on a yes at a terminal); `--user` also folds the global `defaults:`
   block into the top level; `--json` reports whether anything is pending.
+- `nerv-release migrate --skip-personal` leaves the repository's personal
+  keys where they are; nerv migrate passes it when it hands its old
+  release and deploy sections over, then offers the personal keys on a
+  terminal.
 
 ### Changed
 
@@ -33,11 +58,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`Migrate <path> now? [y/N]`). `nerv-release upgrade` makes the same
   offer after upgrading, and a global file the offer cannot read is a
   warning, never a failed install.
-
-- `nerv-release migrate --skip-personal` leaves the repository's personal
-  keys where they are; nerv migrate passes it when it runs nerv-release
-  migrate with no terminal.
-
 - A personal key (`scope: user` provider keys, `deploy.servers`,
   `deploy.instances`) set in the repository file is now ignored with a
   warning instead of refusing the configuration; it is read from the
@@ -46,6 +66,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   global file and the repository file too.
 - A dry run's build is reused only when every layer of the configuration
   is unchanged.
+
+### Fixed
+
+- Infisical secrets are read with `--expand=true`: a secret holding a
+  `${...}` reference is returned expanded, not raw.
+- `nerv-release deploy` refuses a `source: infisical` target without a
+  project id before anything is written, not in the deploy step after
+  the release was pushed.
 
 ## [2.1.0] - 2026-12-04
 
