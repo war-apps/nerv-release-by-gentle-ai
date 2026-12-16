@@ -7,6 +7,17 @@ behind `nerv-release version next`, `nerv-release build`,
 section (version engine, build providers, projects, version files, stage
 environment) and the `deploy:` section (git host, targets, git).
 
+The configuration resolves key by key from three files, highest first:
+the local `.ai-workflow/release.local.yaml` (one user's own; git ignores
+`.ai-workflow/*.local.yaml*`), the repository's `.ai-workflow/release.yaml`
+and the user's global `release.yaml`, the base of every initialized
+repository. Personal keys (`scope: user` provider keys, inside
+`deploy.targets[].config` too, and `deploy.servers` / `deploy.instances`)
+come from the local and global files only; one the repository sets is
+ignored with a warning. `nerv-release config show --json` prints the
+merged values, each key's source and the warnings; `nerv-release configure
+--set <provider>.<key>=<value> --scope global|repo|local` saves one key.
+
 The version engine is native: it gives the version, the tag, the release
 notes and the CHANGELOG section that semantic-release with the
 `conventionalcommits` preset gives, without semantic-release, node or npm.
@@ -207,8 +218,9 @@ in the global `release.yaml`; otherwise from the provider's default. A
 `scope: user` key (credentials, local paths: `release-ssh-compose`'s
 `ssh_auth`, `ssh_key_file`, `ssh_known_hosts`, `ssh_connect_timeout`,
 `plink_path`, `allow_local`, `upgrade_source`, `upgrade_environments`;
-`release-infisical`'s `project_id` and `domain`) belongs only in the global
-file, set with `nerv-release configure`, and so do `deploy.servers` and
+`release-infisical`'s `project_id` and `domain`) is personal: it belongs in
+the global file or the local `release.local.yaml`, set with `nerv-release
+configure --scope global|local`, and so do `deploy.servers` and
 `deploy.instances`, the data of `release-ssh-compose`'s default
 `source: config` (a repository target names its instance with
 `environment` and `app`; one that relied on the previous default must

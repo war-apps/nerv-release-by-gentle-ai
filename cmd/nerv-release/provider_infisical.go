@@ -6,14 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"runtime"
 	"strings"
 
-	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/infisical"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/proc"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/provider"
-	"github.com/war-apps/nerv-release-by-gentle-ai/internal/workflowconfig"
 )
 
 // runSourceInfisical runs one operation of the release-infisical source
@@ -54,21 +51,11 @@ func runSourceInfisical(op string, stdout, stderr io.Writer, opts options) int {
 }
 
 // infisicalUserConfig reads deploy.providers.infisical.project_id and
-// domain from the user's global release.yaml.
+// domain from the user's own layers: the local release.local.yaml of the
+// working directory's repository over the global release.yaml.
 func infisicalUserConfig(opts options) (projectID, domain string, err error) {
-	home, err := resolveHome(opts.Home)
+	wc, _, err := personalConfig(opts, namedRepoRoot(opts), nil)
 	if err != nil {
-		return "", "", err
-	}
-	wc, err := workflowconfig.Load(home, runtime.GOOS, "")
-	if err != nil {
-		return "", "", err
-	}
-	fsys := opts.ExtensionsFS
-	if fsys == nil {
-		fsys = nervrelease.ExtensionsFS()
-	}
-	if wc.Personal, err = workflowconfig.LoadPersonal(fsys); err != nil {
 		return "", "", err
 	}
 	value := userProviderValue(wc)

@@ -98,14 +98,16 @@ func TestSet_PersonalKey_WritesAndReturnsOldNew(t *testing.T) {
 	}
 }
 
-func TestSet_RepoScopeKey_Refused(t *testing.T) {
+// Configuration scopes S4: a scope: repo key may be saved globally, the
+// base of every initialized repository.
+func TestSet_RepoScopeKey_SavedGlobally(t *testing.T) {
 	deps := newDeps(t)
-
-	// ssh-compose.environment is scope: repo: it belongs in the
-	// repository's release.yaml (init / /release:setup), never in the
-	// global file.
-	if _, err := configure.Set(deps, "ssh-compose.environment=prod"); err == nil {
-		t.Fatal("Set() error = nil, want a refusal for a scope: repo key")
+	if _, err := configure.Set(deps, "bash.shared_host=true"); err != nil {
+		t.Fatalf("Set() error = %v", err)
+	}
+	data, err := os.ReadFile(deps.GlobalPath)
+	if err != nil || !strings.Contains(string(data), "shared_host: true") {
+		t.Errorf("%s = %q, %v", deps.GlobalPath, data, err)
 	}
 }
 

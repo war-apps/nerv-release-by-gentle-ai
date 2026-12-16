@@ -1,5 +1,5 @@
 ---
-description: Check what to update on the servers with nerv-release upgrade-check — the version each container runs against its target, from your global release.yaml (or Infisical) — then offer the updates, showing each one's exact command and running it only after the user's explicit yes, one at a time
+description: Check what to update on the servers with nerv-release upgrade-check — the version each container runs against its target, from your own release.yaml settings (or Infisical) — then offer the updates, showing each one's exact command and running it only after the user's explicit yes, one at a time
 argument-hint: [--source config|infisical] [--env <name> ...] (nothing else is accepted)
 ---
 
@@ -10,11 +10,15 @@ against the version it should run, then update the instances the user
 picks. The query and each update are `nerv-release upgrade-check`: this
 command only drives it and asks. It holds no server, credential or
 Infisical data: every setting is the user's own, in the global
-`release.yaml`.
+`release.yaml` or, inside an initialized repository, its local
+`.ai-workflow/release.local.yaml`, which overrides the global file key by
+key (`nerv-release config show --json` shows which one each key came
+from).
 
 - **Source config (the default):** the instances are
   `deploy.instances.<environment>.<app>` and their servers
-  `deploy.servers.<alias>` of the global `release.yaml`; a server's SSH
+  `deploy.servers.<alias>` of the local `release.local.yaml` or the
+  global `release.yaml`; a server's SSH
   password is read from the environment variable its `password_env`
   names, never from the file.
 - **Source infisical** (`--source infisical`, or `upgrade_source:
@@ -44,7 +48,8 @@ Below, `<args>` means the `--source` and `--env` flags given, and
 
 1. **Query.** Run `nerv-release upgrade-check --json <args>` (read-only).
    - Exit 1 with "no deploy.instances in <file>": the inventory is empty. Show
-     the shape to add to the global `release.yaml` (`deploy.servers` with
+     the shape to add to the global `release.yaml` or the local
+     `release.local.yaml` (`deploy.servers` with
      `host`, `user`, `password_env`, `compose_path`, `compose_script`;
      `deploy.instances.<environment>.<app>` with `server`, `container`,
      `variant`, `image`, `version`, `strategy`, `enabled`), and stop.

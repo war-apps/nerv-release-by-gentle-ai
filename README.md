@@ -152,8 +152,11 @@ Tool commands:
                          Install nerv-release (see "nerv-release install --help")
   upgrade [--alpha | --rc]
                          Replace this binary with the newest release
-  configure [--print] [--json] [--set k=v] [--answers f]
+  configure [--print] [--json] [--set k=v] [--scope global|repo|local] [--cwd <dir>] [--answers f]
                          Configure nerv-release (see "nerv-release configure --help")
+  config show [--json] [--cwd <dir>]
+                         Print the resolved configuration (global, repository
+                         and local layers), each key's source and warnings
   init [--import] [--none]
                          Write this repository's release.yaml (see
                          "nerv-release init --help")
@@ -282,12 +285,20 @@ the deploy steps and re-runs).
 
 ## Configuration
 
-`nerv-release` reads two YAML files, each holding the same `release:`
-and `deploy:` sections:
+`nerv-release` reads up to three YAML files, each holding the same
+`release:` and `deploy:` sections, and resolves them key by key, highest
+first: mappings merge, a scalar or a list replaces the lower layer's whole.
+The repository and local files apply only in an initialized repository
+(one holding `.ai-workflow/release.yaml`); elsewhere only the global file
+is read.
 
-- **Repository** — `.ai-workflow/release.yaml` at the repository root.
-  Project values win over the global file, except personal (user-scope)
-  provider keys, which only the global file may set.
+- **Local** — `.ai-workflow/release.local.yaml`, this user's own settings
+  for one repository. Git ignores it (`nerv-release configure --scope
+  local` adds `.ai-workflow/*.local.yaml*` to `.gitignore`), and a local
+  file git tracks, or one that is a symlink, is refused.
+- **Repository** — `.ai-workflow/release.yaml` at the repository root,
+  shared through git. A personal key it sets is ignored with a warning
+  (`nerv-release migrate` offers to move it).
 - **Global** — `ai-workflow/release.yaml` in the user configuration
   directory: `$XDG_CONFIG_HOME/ai-workflow/release.yaml` on Linux
   (`~/.config` when unset), `~/Library/Application Support/ai-workflow/release.yaml`
@@ -298,7 +309,18 @@ and `deploy:` sections:
   `release-ssh-compose`'s `ssh_auth`, `ssh_key_file`, `ssh_known_hosts`,
   `ssh_connect_timeout`, `plink_path` and `allow_local`, and
   `release-infisical`'s `project_id` and `domain`
-  (`deploy.providers.infisical.`). Every other key is repository scope.
+  (`deploy.providers.infisical.`), plus the deploy inventory
+  (`deploy.servers`, `deploy.instances`). These personal keys are read
+  from the local and global files only. Every other key is repository
+  scope, and the global file is its base in every initialized repository.
+
+`nerv-release config show --json` prints the resolved configuration:
+`values`, the layer each key came from (`sources`: `global`, `repo` or
+`local`) and the `warnings`, with secrets redacted. `nerv-release
+configure --set <provider>.<key>=<value> --scope global|repo|local`
+saves a key to one file (`--cwd <dir>` names the repository); a personal
+key is refused for `--scope repo`. On a terminal in an initialized
+repository the wizard asks `Save to: [g]lobal, [l]ocal (only me) [g]`.
 
 A minimal repository file:
 

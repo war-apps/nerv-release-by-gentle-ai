@@ -116,3 +116,18 @@ func TestEnv_BuildProviderVariable(t *testing.T) {
 		t.Error("build_mode is still a variable")
 	}
 }
+
+// Configuration scopes: a provider runs in the deploy workspace, so the
+// user's repository is passed as NERV_RELEASE_REPO_ROOT for the native
+// providers to resolve its local release.local.yaml.
+func TestEnv_PassesTheRepositoryRoot(t *testing.T) {
+	d := &deployer{o: Options{RepoRoot: "/repo", ProcEnv: []string{"A=1", "NERV_RELEASE_REPO_ROOT=/stale"}}, m: &artifact.Manifest{}}
+	env, err := d.env(provider{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := strings.Join(env.ProcEnv, "\n")
+	if !strings.Contains(got, "A=1") || !strings.HasSuffix(got, "NERV_RELEASE_REPO_ROOT=/repo") || strings.Contains(got, "/stale") {
+		t.Errorf("ProcEnv = %v", env.ProcEnv)
+	}
+}

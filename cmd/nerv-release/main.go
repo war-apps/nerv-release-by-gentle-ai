@@ -58,6 +58,9 @@ Tool commands:
                          Replace this binary with the newest release
   configure [--print] [--json] [--set k=v] [--answers f]
                          Configure nerv-release (see "nerv-release configure --help")
+  config show [--json] [--cwd <dir>]
+                         Print the resolved configuration (global, repository
+                         and local layers), each key's source and warnings
   init [--import] [--none]
                          Write this repository's release.yaml (see
                          "nerv-release init --help")
@@ -174,6 +177,8 @@ func run(args []string, stdout, stderr io.Writer, opts options) int {
 		return runInstall(args[1:], stdout, stderr, opts)
 	case "upgrade":
 		return runUpgrade(args[1:], stdout, stderr, opts)
+	case "config":
+		return runConfig(args[1:], stdout, stderr, opts)
 	case "configure":
 		return runConfigure(args[1:], stdout, stderr, opts)
 	case "init":
@@ -248,6 +253,9 @@ func runDeploySSHCompose(op string, stdout, stderr io.Writer, opts options) int 
 		runner = opts.DeployProc
 	}
 	getenv := opts.Getenv
+	// The repository a deploy passes (deployrun.RepoRootEnv) is read from
+	// the real environment unless a test injects Getenv.
+	repoRoot := namedRepoRoot(opts)
 	if getenv == nil {
 		getenv = func(string) string { return "" }
 	}
@@ -264,6 +272,7 @@ func runDeploySSHCompose(op string, stdout, stderr io.Writer, opts options) int 
 	return deploy.RunComposeOp(ctx, op, stdin, stdout, deploy.ComposeDeps{
 		Proc: runner, Exe: selfExe(opts), Getenv: getenv, Home: home, Output: stderr, Sleep: opts.DeploySleep,
 		InventoryPath: aiworkflow.UserConfigPath(home, runtime.GOOS, workflowconfig.Tool),
+		Inventory:     func() (deploy.Inventory, error) { return layeredInventory(opts, repoRoot) },
 	})
 }
 
