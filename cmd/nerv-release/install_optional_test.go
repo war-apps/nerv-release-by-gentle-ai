@@ -143,13 +143,13 @@ func TestInstallAutoActivatesWhenInfisicalIsInUse(t *testing.T) {
 	}
 }
 
-// Old keys: activated, and on a terminal the migration is offered (yes
-// by default).
+// Old keys: activated, and on a terminal the migration is offered (no by
+// default).
 func TestInstallOffersTheMigrationOfOldInfisicalKeys(t *testing.T) {
-	opts := fakeInstallOptions(t, true, "\n")
+	opts := fakeInstallOptions(t, true, "y\n")
 	path := writeGlobal(t, opts.Home, "deploy:\n  providers:\n    ssh-compose:\n      infisical_project_id: p1\n")
 	stdout, _ := installRun(t, opts, 0, "--no-configure")
-	if !strings.Contains(stdout, "Old Infisical keys found in "+path+". Migrate them now? [Y/n]: ") {
+	if !strings.Contains(stdout, "Migrate "+path+" now? [y/N]: ") {
 		t.Errorf("stdout = %q, want the migration offer", stdout)
 	}
 	data, _ := os.ReadFile(path)

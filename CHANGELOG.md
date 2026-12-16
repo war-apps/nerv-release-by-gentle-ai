@@ -20,8 +20,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `nerv-release configure --scope global|repo|local` and `--cwd <dir>`
   save a key to one file; on a terminal in an initialized repository the
   wizard asks where to save.
+- `nerv-release migrate` moves the personal keys out of an initialized
+  repository's `release.yaml` (copying each to `release.local.yaml` only
+  on a yes at a terminal); `--user` also folds the global `defaults:`
+  block into the top level; `--json` reports whether anything is pending.
 
 ### Changed
+
+- `nerv-release install` offers `nerv-release migrate --user` whenever the
+  global `release.yaml` needs it (legacy keys or a `defaults:` block), not
+  only for the old Infisical keys, and the offer now defaults to no
+  (`Migrate <path> now? [y/N]`). `nerv-release upgrade` makes the same
+  offer after upgrading, and a global file the offer cannot read is a
+  warning, never a failed install.
+
+- `nerv-release migrate --skip-personal` leaves the repository's personal
+  keys where they are; nerv migrate passes it when it runs nerv-release
+  migrate with no terminal.
 
 - A personal key (`scope: user` provider keys, `deploy.servers`,
   `deploy.instances`) set in the repository file is now ignored with a

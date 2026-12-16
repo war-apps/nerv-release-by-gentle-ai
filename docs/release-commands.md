@@ -124,7 +124,7 @@ project and proposes them.
 
 ## Migrate
 
-`nerv-release migrate [--cwd <dir>] [--user] [--dry-run]` converts the
+`nerv-release migrate [--cwd <dir>] [--user] [--dry-run] [--json] [--skip-personal]` converts the
 legacy sections nerv moved into `release.yaml`, as nerv 6.6's `nerv
 migrate` converted them in nerv's own file:
 
@@ -160,8 +160,21 @@ it in the committed `.ai-workflow/` (the `release.yaml` backup can hold
 personal keys); `.nerv/` gets a `.gitignore` of `*` when it has none.
 The global `release.yaml` is backed up next to it
 (`<file>.bak-migrate-<timestamp>`). The backup paths are printed.
-`--dry-run` prints the plan and writes nothing; a second run prints
-`nothing to migrate`. A symlinked `release.yaml`, `.ai-workflow` or
+After the conversion, in a repository initialized for nerv-release, the
+personal keys (`scope: user` provider keys, `deploy.servers`,
+`deploy.instances`) leave the repository's `release.yaml`: at a terminal
+each one is copied to `.ai-workflow/release.local.yaml` (git-ignored)
+only on a yes, otherwise dropped; one inside a `deploy.targets[]` item is
+reported with the `nerv-release configure --scope local --set` command
+that sets it. With `--user`, the global `release.yaml`'s `defaults:`
+block (no longer read) is folded into its top level, asking at a
+terminal on each key both set (the top level wins otherwise).
+`--dry-run` prints the plan and writes nothing; `--json` prints
+`{"pending", "changes", "notes", "warnings"}` and writes nothing;
+`--skip-personal` leaves the repository's personal keys where they are
+(nerv migrate passes it when it runs nerv-release migrate with no
+terminal); a
+second run prints `nothing to migrate`. A symlinked `release.yaml`, `.ai-workflow` or
 `.nerv` folder is refused. Exit codes: 0
 migrated, nothing to migrate or a dry run; 1 refused; 2 usage or
 environment error.

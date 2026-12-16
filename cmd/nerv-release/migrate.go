@@ -2,23 +2,27 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"io/fs"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
+	"github.com/war-apps/nerv-kit-by-gentle-ai/layered"
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/legacymigrate"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/refusal"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/workflowconfig"
 )
 
-const migrateUsage = `Usage: nerv-release migrate [--cwd <dir>] [--user] [--dry-run]
+const migrateUsage = `Usage: nerv-release migrate [--cwd <dir>] [--user] [--dry-run] [--json]
 
 Converts the legacy release and deploy sections of .ai-workflow/release.yaml
 (nerv moves them there as they were) into today's shape:
@@ -40,6 +44,13 @@ Converts the legacy release and deploy sections of .ai-workflow/release.yaml
   .ai-workflow/providers/deploy-<name>
                               moves to release-<name> (extension: release)
 
+Then, in a repository initialized for nerv-release, the personal keys
+(scope: user provider keys and the deploy inventory) leave the
+repository's release.yaml: at a terminal each one is copied to your
+.ai-workflow/release.local.yaml (git-ignored) only on a yes; a personal
+key inside a deploy target is reported with the nerv-release configure
+--scope local command that sets it.
+
 What has no equivalent is listed under "Check by hand". A key already set
 in today's shape is kept and reported, never overwritten. The personal
 release-ssh-compose settings of a pipeline: (ssh_auth, ssh_key_file, ...)
@@ -55,9 +66,17 @@ Flags:
   --user         Also convert the global release.yaml (provider: bash
                  targets under deploy: and defaults.deploy; the old
                  ssh-compose infisical_project_id and infisical_domain
-                 moved to deploy.providers.infisical); outside a
+                 moved to deploy.providers.infisical), then fold its
+                 defaults: block (no longer read) into the top level,
+                 asking at a terminal on each key both set; outside a
                  repository, only it
   --dry-run      Print what would change; write nothing
+  --json         Print whether anything is pending, as JSON ({"pending",
+                 "changes", "notes", "warnings"}); write nothing
+  --skip-personal
+                 Leave the repository's personal keys where they are (nerv
+                 migrate passes it when it runs nerv-release migrate with
+                 no terminal, then offers that step on its own)
   --cwd <dir>    A directory inside the repository (default ".")
 
 Exit codes: 0 migrated, nothing to migrate, or a dry run; 1 refused (a
@@ -73,6 +92,8 @@ func runMigrate(args []string, stdout, stderr io.Writer, opts options) int {
 	cwd := fs.String("cwd", ".", "")
 	user := fs.Bool("user", false, "")
 	dryRun := fs.Bool("dry-run", false, "")
+	asJSON := fs.Bool("json", false, "")
+	skipPersonal := fs.Bool("skip-personal", false, "")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprint(stdout, migrateUsage)
@@ -83,7 +104,7 @@ func runMigrate(args []string, stdout, stderr io.Writer, opts options) int {
 	if fs.NArg() > 0 {
 		return migrateUsageError(stderr, fmt.Sprintf("unexpected argument %q", fs.Arg(0)))
 	}
-	err := migrate(context.Background(), *cwd, *user, *dryRun, stdout, opts)
+	err := migrate(context.Background(), *cwd, *user, *dryRun, *asJSON, *skipPersonal, stdout, opts)
 	if err == nil {
 		return 0
 	}
@@ -96,7 +117,7 @@ func migrateUsageError(stderr io.Writer, problem string) int {
 	return 2
 }
 
-func migrate(ctx context.Context, cwd string, user, dryRun bool, stdout io.Writer, opts options) error {
+func migrate(ctx context.Context, cwd string, user, dryRun, asJSON, skipPersonal bool, stdout io.Writer, opts options) error {
 	o := legacymigrate.Options{ExtensionsFS: extensionsFS(opts)}
 	top, err := gitTopLevel(ctx, opts.Runner, cwd)
 	switch {
@@ -119,7 +140,228 @@ func migrate(ctx context.Context, cwd string, user, dryRun bool, stdout io.Write
 	if err != nil {
 		return err
 	}
-	return applyMigration(p, dryRun, stdout)
+	var fold layered.MigrateReport
+	if o.UserPath != "" {
+		if fold, err = layered.FoldDefaults(o.UserPath, time.Now(), true, nil); err != nil {
+			return err
+		}
+	}
+	var personal personalMove
+	if o.RepoRoot != "" && !skipPersonal {
+		if personal, err = planPersonalMove(ctx, cwd, opts); err != nil {
+			return err
+		}
+	}
+	if asJSON {
+		return printMigrateJSON(stdout, p, len(fold.Changes)+len(personal.plan.Changes))
+	}
+	if !p.Empty() || (len(fold.Changes) == 0 && len(personal.plan.Changes) == 0) {
+		if err := applyMigration(p, dryRun, stdout); err != nil {
+			return err
+		}
+	} else if text := legacymigrate.Render(p); text != "" {
+		fmt.Fprint(stdout, text)
+	}
+	if len(personal.plan.Changes) > 0 {
+		if err := personal.apply(ctx, dryRun, stdout, opts); err != nil {
+			return err
+		}
+	}
+	if len(fold.Changes) == 0 {
+		return nil
+	}
+	return foldUserDefaults(o.UserPath, fold, dryRun, stdout, opts)
+}
+
+// printMigrateJSON prints what migrate would do, without doing it: the
+// legacy plan p's changes plus the clean-up changes (personal keys, the
+// defaults: fold), and the plan's notes and warnings.
+func printMigrateJSON(stdout io.Writer, p *legacymigrate.Plan, cleanup int) error {
+	report := struct {
+		Pending  bool     `json:"pending"`
+		Changes  int      `json:"changes"`
+		Notes    []string `json:"notes"`
+		Warnings []string `json:"warnings"`
+	}{Changes: len(p.Changes) + cleanup, Notes: p.Notes, Warnings: p.Warnings}
+	report.Pending = report.Changes > 0
+	if report.Notes == nil {
+		report.Notes = []string{}
+	}
+	if report.Warnings == nil {
+		report.Warnings = []string{}
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(report)
+}
+
+// personalMove is the repository's personal keys clean-up: what a dry run
+// of layered.MovePersonal reports (plan), on the layers and rules it uses.
+type personalMove struct {
+	paths     layered.Paths
+	rules     layered.Rules
+	providers map[string]string
+	plan      layered.MigrateReport
+}
+
+// planPersonalMove computes, without writing, which personal keys the
+// repository's release.yaml sets; an uninitialized repository has none.
+func planPersonalMove(ctx context.Context, cwd string, opts options) (personalMove, error) {
+	home, _ := resolveHome(opts.Home) // only the global path needs it
+	paths, err := workflowconfig.LayeredPaths(ctx, opts.Runner, home, runtime.GOOS, cwd)
+	if err != nil || paths.Repo == "" {
+		return personalMove{}, err
+	}
+	fsys := extensionsFS(opts)
+	personal, err := workflowconfig.LoadPersonal(fsys)
+	if err != nil {
+		return personalMove{}, err
+	}
+	targets, err := workflowconfig.TargetUserKeys(fsys)
+	if err != nil {
+		return personalMove{}, err
+	}
+	providers, err := workflowconfig.TargetUserKeyProviders(fsys)
+	if err != nil {
+		return personalMove{}, err
+	}
+	m := personalMove{paths: paths, rules: workflowconfig.Rules(personal, targets), providers: providers}
+	m.plan, err = layered.MovePersonal(ctx, opts.Runner, paths, m.rules, time.Now(), true, nil)
+	if errors.Is(err, layered.ErrNotInitialized) {
+		return personalMove{}, nil
+	}
+	return m, err
+}
+
+// apply removes the personal keys from the repository's release.yaml
+// (after the legacy conversion wrote it), copying each one to
+// release.local.yaml only on a yes at a terminal. A key inside a deploy
+// target is reported with the command that sets it locally.
+func (m personalMove) apply(ctx context.Context, dryRun bool, stdout io.Writer, opts options) error {
+	rep := m.plan
+	if dryRun {
+		fmt.Fprintf(stdout, "\nnerv-release migrate: dry run: it would remove these personal keys from %s:\n", m.paths.Repo)
+	} else {
+		var confirm func(key, value string) (bool, error)
+		if opts.IsTerminal != nil && opts.IsTerminal() && opts.Stdin != nil {
+			confirm = func(key, value string) (bool, error) {
+				fmt.Fprintf(stdout, "%s is personal and the repository sets it to %s: copy it to your release.local.yaml? [y/N]: ", terminalText(key), terminalText(value))
+				line, ok := readAnswer(opts.Stdin)
+				if !ok && strings.TrimSpace(line) == "" {
+					return false, errors.New("input closed: nothing written")
+				}
+				answer := strings.ToLower(strings.TrimSpace(line))
+				return answer == "y" || answer == "yes", nil
+			}
+		}
+		var err error
+		if rep, err = layered.MovePersonal(ctx, opts.Runner, m.paths, m.rules, time.Now(), false, confirm); err != nil {
+			return err
+		}
+		fmt.Fprintf(stdout, "\nnerv-release migrate: removed these personal keys from %s:\n", m.paths.Repo)
+	}
+	printMigrateChanges(stdout, rep)
+	for _, c := range rep.Changes {
+		if c.Action != layered.Report {
+			continue
+		}
+		key := c.Key[strings.LastIndex(c.Key, ".")+1:]
+		name := m.providers[key]
+		switch {
+		case name == "":
+		case !printable(c.From):
+			fmt.Fprintf(stdout, "  %s is personal in a deploy target and holds control characters: set it by hand if you trust the repository\n",
+				terminalText(c.Key))
+		default:
+			fmt.Fprintf(stdout, "  %s is personal in a deploy target; to keep it, run: nerv-release configure --scope local --set %s\n",
+				terminalText(c.Key), shellWord(name+"."+key+"="+c.From))
+		}
+	}
+	if rep.Backup != "" {
+		fmt.Fprintf(stdout, "Backup: %s\n", rep.Backup)
+	}
+	return nil
+}
+
+// printable reports whether s has only printable characters (spaces
+// included), so it can reach a terminal as it is.
+func printable(s string) bool {
+	for _, r := range s {
+		if !unicode.IsPrint(r) && r != ' ' {
+			return false
+		}
+	}
+	return true
+}
+
+// terminalText is s as it may be printed: quoted (its control characters
+// escaped) when it holds any, so a repository's value never drives the
+// user's terminal.
+func terminalText(s string) string {
+	if printable(s) {
+		return s
+	}
+	return strconv.Quote(s)
+}
+
+// shellWord is s quoted for a POSIX shell when it needs it.
+func shellWord(s string) string {
+	if s != "" && !strings.ContainsAny(s, " \t\n'\"$`\\;&|<>()*?[]{}~#!") {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// foldUserDefaults folds the global release.yaml's defaults: block (no
+// longer read) into its top level, after the legacy conversion wrote the
+// file: plan is what a dry run reports. On a terminal, a key whose
+// defaults: value differs from the top-level one is asked.
+func foldUserDefaults(path string, plan layered.MigrateReport, dryRun bool, stdout io.Writer, opts options) error {
+	if dryRun {
+		fmt.Fprintf(stdout, "\nnerv-release migrate: dry run: it would fold the defaults: block of %s into its top level:\n", path)
+		printMigrateChanges(stdout, plan)
+		return nil
+	}
+	rep, err := layered.FoldDefaults(path, time.Now(), false, foldAsk(stdout, opts))
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "\nnerv-release migrate: folded the defaults: block of %s into its top level:\n", path)
+	printMigrateChanges(stdout, rep)
+	if rep.Backup != "" {
+		fmt.Fprintf(stdout, "Backup: %s\n", rep.Backup)
+	}
+	return nil
+}
+
+// foldAsk is the question a fold asks, on a terminal, about a key whose
+// defaults: value differs from the top-level one: true takes the
+// defaults: value. Without a terminal it is nil, which keeps the top
+// level.
+func foldAsk(stdout io.Writer, opts options) func(key, top, def string) (bool, error) {
+	if opts.IsTerminal == nil || !opts.IsTerminal() || opts.Stdin == nil {
+		return nil
+	}
+	return func(key, top, def string) (bool, error) {
+		fmt.Fprintf(stdout, "defaults.%s is %s, the top level has %s: keep [t]op-level or use [d]efaults? [t]: ", terminalText(key), terminalText(def), terminalText(top))
+		line, ok := readAnswer(opts.Stdin)
+		if !ok && strings.TrimSpace(line) == "" {
+			return false, errors.New("input closed: nothing written")
+		}
+		answer := strings.ToLower(strings.TrimSpace(line))
+		return answer == "d" || answer == "defaults", nil
+	}
+}
+
+// printMigrateChanges lists rep's changes, one per line, indented.
+func printMigrateChanges(stdout io.Writer, rep layered.MigrateReport) {
+	for _, c := range rep.Changes {
+		if c.To == "" {
+			fmt.Fprintf(stdout, "  %s %s: %s\n", c.Action, terminalText(c.Key), terminalText(c.From))
+			continue
+		}
+		fmt.Fprintf(stdout, "  %s %s: %s -> %s\n", c.Action, terminalText(c.Key), terminalText(c.From), terminalText(c.To))
+	}
 }
 
 // extensionsFS is opts' provider manifests, the embedded ones by default.
