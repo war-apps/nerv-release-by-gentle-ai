@@ -91,8 +91,10 @@ infisical`, read with `infisical export --expand=true`) is asked on a
 terminal (`Activate the Infisical source provider? [y/N]`), set with
 `--with-provider infisical` / `--without-provider infisical`, and
 activated without asking when the global `release.yaml` already uses
-Infisical; old `ssh-compose` Infisical keys there are offered for
-`nerv-release migrate --user`. When nerv's own `release@nerv` or one of its providers is
+Infisical. When the global `release.yaml` still needs `nerv-release migrate
+--user` (old `ssh-compose` Infisical keys, other legacy keys, or a
+`defaults:` block), install offers it (`[y/N]` on a terminal, the command
+to run otherwise). When nerv's own `release@nerv` or one of its providers is
 enabled, it is disabled only after a successful install, and no other
 nerv plugin is ever touched. On a terminal it then offers the
 `nerv-release configure` wizard (`--no-configure` skips the offer). When
@@ -143,7 +145,7 @@ Engine commands:
   setup --import [--force] [--dry-run]
                          Import a semantic-release configuration into the
                          release: section (see "nerv-release setup --help")
-  migrate [--cwd <dir>] [--user] [--dry-run]
+  migrate [--cwd <dir>] [--user] [--dry-run] [--json]
                          Convert the legacy release and deploy sections nerv
                          moved into release.yaml (see "nerv-release migrate --help")
 
@@ -212,7 +214,7 @@ Key flags of the engine commands (each also takes `--cwd <dir>`):
 |---|---|
 | `version next` | `--branch`, `--project`, `--offline` (local tags and notes only), `--format text\|json\|env` |
 | `build` | `--dry-run` (run the pipeline, write no artifact), `--expect <project>=<version>` (repeatable; refuse any other version), `--yes` (no confirmation), `--version <semver>` (override the computed one), `--force` (replace an existing artifact), `--branch`, `--project`, `--json` |
-| `migrate` | `--dry-run` (print the plan, write nothing), `--user` (also the global release.yaml) |
+| `migrate` | `--dry-run` (print the plan, write nothing), `--user` (also the global release.yaml, its `defaults:` block folded into the top level), `--json` (whether anything is pending; write nothing) |
 | `deploy` | `--artifact <dir>` (required), `--dry-run` (prepare and show the steps, push nothing), `--rebase` (re-apply on a moved origin branch), `--target <name>` (repeatable), `--yes`, `--json` |
 
 A typical flow rehearses first, then runs exactly what the rehearsal

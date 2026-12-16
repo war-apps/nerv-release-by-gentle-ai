@@ -127,7 +127,7 @@ func runInstall(args []string, stdout, stderr io.Writer, opts options) int {
 	for _, name := range result.DeactivatedOptional {
 		fmt.Fprintf(stdout, "Deactivated %s@nerv-release.\n", name)
 	}
-	if err := offerInfisicalMigration(globalPath, stdout, opts); err != nil {
+	if err := offerGlobalMigration(globalPath, stdout, opts); err != nil {
 		fmt.Fprintf(stderr, "nerv-release install: %v\n", err)
 		return 1
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -19,7 +20,7 @@ import (
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/workflowconfig"
 )
 
-const migrateUsage = `Usage: nerv-release migrate [--cwd <dir>] [--user] [--dry-run]
+const migrateUsage = `Usage: nerv-release migrate [--cwd <dir>] [--user] [--dry-run] [--json]
 
 Converts the legacy release and deploy sections of .ai-workflow/release.yaml
 (nerv moves them there as they were) into today's shape:
@@ -68,6 +69,8 @@ Flags:
                  asking at a terminal on each key both set; outside a
                  repository, only it
   --dry-run      Print what would change; write nothing
+  --json         Print whether anything is pending, as JSON ({"pending",
+                 "changes", "notes", "warnings"}); write nothing
   --cwd <dir>    A directory inside the repository (default ".")
 
 Exit codes: 0 migrated, nothing to migrate, or a dry run; 1 refused (a
@@ -83,6 +86,7 @@ func runMigrate(args []string, stdout, stderr io.Writer, opts options) int {
 	cwd := fs.String("cwd", ".", "")
 	user := fs.Bool("user", false, "")
 	dryRun := fs.Bool("dry-run", false, "")
+	asJSON := fs.Bool("json", false, "")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			fmt.Fprint(stdout, migrateUsage)
@@ -93,7 +97,7 @@ func runMigrate(args []string, stdout, stderr io.Writer, opts options) int {
 	if fs.NArg() > 0 {
 		return migrateUsageError(stderr, fmt.Sprintf("unexpected argument %q", fs.Arg(0)))
 	}
-	err := migrate(context.Background(), *cwd, *user, *dryRun, stdout, opts)
+	err := migrate(context.Background(), *cwd, *user, *dryRun, *asJSON, stdout, opts)
 	if err == nil {
 		return 0
 	}
@@ -106,7 +110,7 @@ func migrateUsageError(stderr io.Writer, problem string) int {
 	return 2
 }
 
-func migrate(ctx context.Context, cwd string, user, dryRun bool, stdout io.Writer, opts options) error {
+func migrate(ctx context.Context, cwd string, user, dryRun, asJSON bool, stdout io.Writer, opts options) error {
 	o := legacymigrate.Options{ExtensionsFS: extensionsFS(opts)}
 	top, err := gitTopLevel(ctx, opts.Runner, cwd)
 	switch {
@@ -141,6 +145,9 @@ func migrate(ctx context.Context, cwd string, user, dryRun bool, stdout io.Write
 			return err
 		}
 	}
+	if asJSON {
+		return printMigrateJSON(stdout, p, len(fold.Changes)+len(personal.plan.Changes))
+	}
 	if !p.Empty() || (len(fold.Changes) == 0 && len(personal.plan.Changes) == 0) {
 		if err := applyMigration(p, dryRun, stdout); err != nil {
 			return err
@@ -157,6 +164,28 @@ func migrate(ctx context.Context, cwd string, user, dryRun bool, stdout io.Write
 		return nil
 	}
 	return foldUserDefaults(o.UserPath, fold, dryRun, stdout, opts)
+}
+
+// printMigrateJSON prints what migrate would do, without doing it: the
+// legacy plan p's changes plus the clean-up changes (personal keys, the
+// defaults: fold), and the plan's notes and warnings.
+func printMigrateJSON(stdout io.Writer, p *legacymigrate.Plan, cleanup int) error {
+	report := struct {
+		Pending  bool     `json:"pending"`
+		Changes  int      `json:"changes"`
+		Notes    []string `json:"notes"`
+		Warnings []string `json:"warnings"`
+	}{Changes: len(p.Changes) + cleanup, Notes: p.Notes, Warnings: p.Warnings}
+	report.Pending = report.Changes > 0
+	if report.Notes == nil {
+		report.Notes = []string{}
+	}
+	if report.Warnings == nil {
+		report.Warnings = []string{}
+	}
+	enc := json.NewEncoder(stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(report)
 }
 
 // personalMove is the repository's personal keys clean-up: what a dry run

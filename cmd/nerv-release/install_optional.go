@@ -6,6 +6,9 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/war-apps/nerv-kit-by-gentle-ai/layered"
 
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/config"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/install"
@@ -106,24 +109,38 @@ func chooseOptional(optional, with, without []string, settingsPath string, globa
 	return activate, deactivate
 }
 
-// offerInfisicalMigration offers, on a terminal (default yes), to move the
-// old ssh-compose Infisical keys of the global release.yaml at path to the
-// infisical provider; any other run, or a no, is told the command.
-func offerInfisicalMigration(path string, stdout io.Writer, opts options) error {
-	if !oldInfisicalKeys(readGlobal(path)) {
+// offerGlobalMigration offers, on a terminal (default no), nerv-release
+// migrate --user for the global release.yaml at path when it needs it:
+// legacy keys to convert (the old ssh-compose Infisical keys among them)
+// or a defaults: block to fold. Any other run, or a no, is told the
+// command.
+func offerGlobalMigration(path string, stdout io.Writer, opts options) error {
+	p, err := legacymigrate.Compute(legacymigrate.Options{UserPath: path, ExtensionsFS: extensionsFS(opts)})
+	if err != nil {
+		return err
+	}
+	fold, err := layered.FoldDefaults(path, time.Now(), true, nil)
+	if err != nil {
+		return err
+	}
+	if p.Empty() && len(fold.Changes) == 0 {
 		return nil
 	}
 	if opts.IsTerminal != nil && opts.IsTerminal() && opts.Stdin != nil {
-		fmt.Fprintf(stdout, "Old Infisical keys found in %s. Migrate them now? [Y/n]: ", path)
+		fmt.Fprintf(stdout, "Migrate %s now? [y/N]: ", path)
 		line, _ := readAnswer(opts.Stdin)
-		if a := strings.ToLower(strings.TrimSpace(line)); a == "" || a == "y" || a == "yes" {
-			p, err := legacymigrate.Compute(legacymigrate.Options{UserPath: path, ExtensionsFS: extensionsFS(opts)})
-			if err != nil {
-				return err
+		if a := strings.ToLower(strings.TrimSpace(line)); a == "y" || a == "yes" {
+			if !p.Empty() {
+				if err := applyMigration(p, false, stdout); err != nil {
+					return err
+				}
 			}
-			return applyMigration(p, false, stdout)
+			if len(fold.Changes) == 0 {
+				return nil
+			}
+			return foldUserDefaults(path, fold, false, stdout, opts)
 		}
 	}
-	fmt.Fprintf(stdout, "Old Infisical keys found in %s: run nerv-release migrate --user\n", path)
+	fmt.Fprintf(stdout, "%s needs migrating: run nerv-release migrate --user --dry-run to see the steps, then nerv-release migrate --user\n", path)
 	return nil
 }
