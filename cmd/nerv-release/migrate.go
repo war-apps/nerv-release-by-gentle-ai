@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
+	"github.com/war-apps/nerv-kit-by-gentle-ai/layered"
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/legacymigrate"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/refusal"
@@ -55,7 +56,9 @@ Flags:
   --user         Also convert the global release.yaml (provider: bash
                  targets under deploy: and defaults.deploy; the old
                  ssh-compose infisical_project_id and infisical_domain
-                 moved to deploy.providers.infisical); outside a
+                 moved to deploy.providers.infisical), then fold its
+                 defaults: block (no longer read) into the top level,
+                 asking at a terminal on each key both set; outside a
                  repository, only it
   --dry-run      Print what would change; write nothing
   --cwd <dir>    A directory inside the repository (default ".")
@@ -119,7 +122,75 @@ func migrate(ctx context.Context, cwd string, user, dryRun bool, stdout io.Write
 	if err != nil {
 		return err
 	}
-	return applyMigration(p, dryRun, stdout)
+	var fold layered.MigrateReport
+	if o.UserPath != "" {
+		if fold, err = layered.FoldDefaults(o.UserPath, time.Now(), true, nil); err != nil {
+			return err
+		}
+	}
+	if !p.Empty() || len(fold.Changes) == 0 {
+		if err := applyMigration(p, dryRun, stdout); err != nil {
+			return err
+		}
+	} else if text := legacymigrate.Render(p); text != "" {
+		fmt.Fprint(stdout, text)
+	}
+	if len(fold.Changes) == 0 {
+		return nil
+	}
+	return foldUserDefaults(o.UserPath, fold, dryRun, stdout, opts)
+}
+
+// foldUserDefaults folds the global release.yaml's defaults: block (no
+// longer read) into its top level, after the legacy conversion wrote the
+// file: plan is what a dry run reports. On a terminal, a key whose
+// defaults: value differs from the top-level one is asked.
+func foldUserDefaults(path string, plan layered.MigrateReport, dryRun bool, stdout io.Writer, opts options) error {
+	if dryRun {
+		fmt.Fprintf(stdout, "\nnerv-release migrate: dry run: it would fold the defaults: block of %s into its top level:\n", path)
+		printMigrateChanges(stdout, plan)
+		return nil
+	}
+	rep, err := layered.FoldDefaults(path, time.Now(), false, foldAsk(stdout, opts))
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "\nnerv-release migrate: folded the defaults: block of %s into its top level:\n", path)
+	printMigrateChanges(stdout, rep)
+	if rep.Backup != "" {
+		fmt.Fprintf(stdout, "Backup: %s\n", rep.Backup)
+	}
+	return nil
+}
+
+// foldAsk is the question a fold asks, on a terminal, about a key whose
+// defaults: value differs from the top-level one: true takes the
+// defaults: value. Without a terminal it is nil, which keeps the top
+// level.
+func foldAsk(stdout io.Writer, opts options) func(key, top, def string) (bool, error) {
+	if opts.IsTerminal == nil || !opts.IsTerminal() || opts.Stdin == nil {
+		return nil
+	}
+	return func(key, top, def string) (bool, error) {
+		fmt.Fprintf(stdout, "defaults.%s is %s, the top level has %s: keep [t]op-level or use [d]efaults? [t]: ", key, def, top)
+		line, ok := readAnswer(opts.Stdin)
+		if !ok && strings.TrimSpace(line) == "" {
+			return false, errors.New("input closed: nothing written")
+		}
+		answer := strings.ToLower(strings.TrimSpace(line))
+		return answer == "d" || answer == "defaults", nil
+	}
+}
+
+// printMigrateChanges lists rep's changes, one per line, indented.
+func printMigrateChanges(stdout io.Writer, rep layered.MigrateReport) {
+	for _, c := range rep.Changes {
+		if c.To == "" {
+			fmt.Fprintf(stdout, "  %s %s: %s\n", c.Action, c.Key, c.From)
+			continue
+		}
+		fmt.Fprintf(stdout, "  %s %s: %s -> %s\n", c.Action, c.Key, c.From, c.To)
+	}
 }
 
 // extensionsFS is opts' provider manifests, the embedded ones by default.
