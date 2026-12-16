@@ -1,6 +1,6 @@
 {
   "name": "release-infisical",
-  "version": "1.1.0",
+  "version": "3.0.0",
   "description": "Infisical source for nerv-release deploy and upgrade-check: reads each environment's deploy data from Infisical with the infisical CLI (--expand=true); optional, offered by nerv-release install",
   "author": { "name": "Walter Rodriguez" }
 }
