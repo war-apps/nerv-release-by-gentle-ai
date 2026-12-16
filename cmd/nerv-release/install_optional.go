@@ -113,18 +113,24 @@ func chooseOptional(optional, with, without []string, settingsPath string, globa
 // migrate --user for the global release.yaml at path when it needs it:
 // legacy keys to convert (the old ssh-compose Infisical keys among them)
 // or a defaults: block to fold. Any other run, or a no, is told the
-// command.
-func offerGlobalMigration(path string, stdout io.Writer, opts options) error {
+// command. It never changes install's exit code (upgrade re-runs install):
+// a failure is a warning.
+func offerGlobalMigration(path string, stdout io.Writer, opts options) {
+	warn := func(what string, err error) {
+		fmt.Fprintf(stdout, "Warning: cannot %s %s for the migration offer: %v\n", what, path, err)
+	}
 	p, err := legacymigrate.Compute(legacymigrate.Options{UserPath: path, ExtensionsFS: extensionsFS(opts)})
 	if err != nil {
-		return err
+		warn("read", err)
+		return
 	}
 	fold, err := layered.FoldDefaults(path, time.Now(), true, nil)
 	if err != nil {
-		return err
+		warn("read", err)
+		return
 	}
 	if p.Empty() && len(fold.Changes) == 0 {
-		return nil
+		return
 	}
 	if opts.IsTerminal != nil && opts.IsTerminal() && opts.Stdin != nil {
 		fmt.Fprintf(stdout, "Migrate %s now? [y/N]: ", path)
@@ -132,15 +138,17 @@ func offerGlobalMigration(path string, stdout io.Writer, opts options) error {
 		if a := strings.ToLower(strings.TrimSpace(line)); a == "y" || a == "yes" {
 			if !p.Empty() {
 				if err := applyMigration(p, false, stdout); err != nil {
-					return err
+					warn("migrate", err)
+					return
 				}
 			}
-			if len(fold.Changes) == 0 {
-				return nil
+			if len(fold.Changes) > 0 {
+				if err := foldUserDefaults(path, fold, false, stdout, opts); err != nil {
+					warn("migrate", err)
+				}
 			}
-			return foldUserDefaults(path, fold, false, stdout, opts)
+			return
 		}
 	}
 	fmt.Fprintf(stdout, "%s needs migrating: run nerv-release migrate --user --dry-run to see the steps, then nerv-release migrate --user\n", path)
-	return nil
 }

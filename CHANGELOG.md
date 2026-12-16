@@ -30,7 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `nerv-release install` offers `nerv-release migrate --user` whenever the
   global `release.yaml` needs it (legacy keys or a `defaults:` block), not
   only for the old Infisical keys, and the offer now defaults to no
-  (`Migrate <path> now? [y/N]`).
+  (`Migrate <path> now? [y/N]`). `nerv-release upgrade` makes the same
+  offer after upgrading, and a global file the offer cannot read is a
+  warning, never a failed install.
 
 - A personal key (`scope: user` provider keys, `deploy.servers`,
   `deploy.instances`) set in the repository file is now ignored with a

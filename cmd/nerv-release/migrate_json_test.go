@@ -102,3 +102,15 @@ func TestInstall_NothingToMigrateSaysNothing(t *testing.T) {
 		t.Errorf("stdout = %q, mentions a migration with nothing to migrate", stdout)
 	}
 }
+
+// A global release.yaml install cannot read is a warning, never a failed
+// install: upgrade re-runs install and would fail after replacing the
+// binary.
+func TestInstall_UnreadableGlobalIsAWarning(t *testing.T) {
+	opts := fakeInstallOptions(t, true, "n\n")
+	path := writeGlobal(t, opts.Home, "deploy: [unclosed\n")
+	stdout, _ := installRun(t, opts, 0, "--no-configure")
+	if want := "Warning: cannot read " + path + " for the migration offer: "; !strings.Contains(stdout, want) {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+}

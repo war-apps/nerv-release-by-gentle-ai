@@ -9,11 +9,13 @@ import (
 	"os"
 	"runtime"
 
+	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
 	"github.com/war-apps/nerv-kit-by-gentle-ai/runner"
 	"github.com/war-apps/nerv-kit-by-gentle-ai/selfupgrade"
 
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/upgrade"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/version"
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/workflowconfig"
 )
 
 const (
@@ -93,5 +95,10 @@ func runUpgrade(args []string, stdout, stderr io.Writer, opts options) int {
 		return 0
 	}
 	fmt.Fprintf(stdout, "Upgraded nerv-release %s -> %s.\n", result.From, result.To)
+	// The install upgrade re-ran had no terminal and its output is not
+	// shown: the clean-up offer is made here.
+	if home, err := resolveHome(opts.Home); err == nil {
+		offerGlobalMigration(aiworkflow.UserConfigPath(home, runtime.GOOS, workflowconfig.Tool), stdout, opts)
+	}
 	return 0
 }
