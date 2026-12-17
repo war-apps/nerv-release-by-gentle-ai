@@ -120,6 +120,19 @@ func TestMigrate_PipelineKeepsAnExistingDeploySection(t *testing.T) {
 	w.assertNoop()
 }
 
+// A repository value holding a terminal escape reaches the migrate
+// output quoted, never raw: the conversion's warnings carry repository
+// strings (here the registry host).
+func TestMigrate_ConversionWarningsQuoteControlCharacters(t *testing.T) {
+	text := "pipeline:\n  registry:\n    host: \"evil\\e[2Jhost\"\n  deploy:\n    environments: [staging]\n"
+	w := newMigrateWorld(t, "", map[string]string{releaseYAMLRel: text})
+	stdout := w.mustMigrate()
+	if strings.Contains(stdout, "\x1b") {
+		t.Errorf("stdout holds a raw escape:\n%q", stdout)
+	}
+	containsAll(t, "stdout", stdout, `\x1b[2J`)
+}
+
 // S3: a pipeline: section alone (no release:) becomes the deploy: section,
 // its targets in 4.2.0's default environments when it lists none.
 func TestMigrate_PipelineAloneUsesTheDefaultEnvironments(t *testing.T) {

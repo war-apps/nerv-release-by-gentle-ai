@@ -9,16 +9,15 @@ import (
 	"io"
 	"io/fs"
 	"runtime"
-	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/war-apps/nerv-kit-by-gentle-ai/aiworkflow"
 	"github.com/war-apps/nerv-kit-by-gentle-ai/layered"
 	nervrelease "github.com/war-apps/nerv-release-by-gentle-ai"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/legacymigrate"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/refusal"
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/termtext"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/workflowconfig"
 )
 
@@ -60,7 +59,8 @@ command that sets it (nerv-release configure --set ssh-compose.<key>=<value>),
 to run if you trust the repository. Every repository file replaced is
 backed up under .nerv/backups/release-migrate-<timestamp>/ (git-ignored), the
 global release.yaml next to it (<file>.bak-migrate-<timestamp>). A second
-run changes nothing.
+run changes nothing. Nothing is rolled back: a step that fails names the
+steps already written.
 
 Flags:
   --user         Also convert the global release.yaml (provider: bash
@@ -162,15 +162,60 @@ func migrate(ctx context.Context, cwd string, user, dryRun, asJSON, skipPersonal
 	} else if text := legacymigrate.Render(p); text != "" {
 		fmt.Fprint(stdout, text)
 	}
-	if len(personal.plan.Changes) > 0 {
-		if err := personal.apply(ctx, dryRun, stdout, opts); err != nil {
-			return err
+	// Each later step is planned again on what the conversion wrote, and a
+	// step that fails names the ones already written: nothing is rolled
+	// back (each has its own backup).
+	var done []string
+	if !dryRun && !p.Empty() {
+		done = append(done, "the conversion of the legacy sections")
+		if o.RepoRoot != "" && !skipPersonal {
+			if personal, err = planPersonalMove(ctx, cwd, opts); err != nil {
+				return partialFailure(err, done)
+			}
 		}
 	}
-	if len(fold.Changes) == 0 {
+	if len(personal.plan.Changes) > 0 {
+		if err := personal.apply(ctx, dryRun, stdout, opts); err != nil {
+			return partialFailure(err, done)
+		}
+		if !dryRun {
+			done = append(done, "the personal keys' move")
+		}
+	}
+	if o.UserPath == "" || dryRun && len(fold.Changes) == 0 {
 		return nil
 	}
-	return foldUserDefaults(o.UserPath, fold, dryRun, stdout, opts)
+	if !dryRun {
+		if fold, err = layered.FoldDefaults(o.UserPath, time.Now(), true, nil); err != nil {
+			return partialFailure(err, done)
+		}
+		if len(fold.Changes) == 0 {
+			return nil
+		}
+	}
+	if err := foldUserDefaults(o.UserPath, fold, dryRun, stdout, opts); err != nil || dryRun {
+		return partialFailure(err, done)
+	}
+	done = append(done, "the defaults: fold")
+	// The fold can bring up a key the conversion renames (an old ssh-compose
+	// Infisical key under defaults:): convert the global file once more.
+	again, err := legacymigrate.Compute(legacymigrate.Options{ExtensionsFS: o.ExtensionsFS, UserPath: o.UserPath})
+	if err != nil {
+		return partialFailure(err, done)
+	}
+	if again.Empty() {
+		return nil
+	}
+	return partialFailure(applyMigration(again, false, stdout), done)
+}
+
+// partialFailure is err, naming the steps already written when there are
+// any; a nil err stays nil.
+func partialFailure(err error, done []string) error {
+	if err == nil || len(done) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w; already written: %s", err, strings.Join(done, ", "))
 }
 
 // printMigrateJSON prints what migrate would do, without doing it: the
@@ -245,10 +290,10 @@ func (m personalMove) apply(ctx context.Context, dryRun bool, stdout io.Writer, 
 		var confirm func(key, value string) (bool, error)
 		if opts.IsTerminal != nil && opts.IsTerminal() && opts.Stdin != nil {
 			confirm = func(key, value string) (bool, error) {
-				fmt.Fprintf(stdout, "%s is personal and the repository sets it to %s: copy it to your release.local.yaml? [y/N]: ", terminalText(key), terminalText(value))
+				fmt.Fprintf(stdout, "%s is personal and the repository sets it to %s: copy it to your release.local.yaml? [y/N]: ", termtext.Text(key), termtext.Text(value))
 				line, ok := readAnswer(opts.Stdin)
 				if !ok && strings.TrimSpace(line) == "" {
-					return false, errors.New("input closed: nothing written")
+					return false, errors.New("input closed: no personal key moved")
 				}
 				answer := strings.ToLower(strings.TrimSpace(line))
 				return answer == "y" || answer == "yes", nil
@@ -269,39 +314,18 @@ func (m personalMove) apply(ctx context.Context, dryRun bool, stdout io.Writer, 
 		name := m.providers[key]
 		switch {
 		case name == "":
-		case !printable(c.From):
+		case !termtext.Printable(c.From):
 			fmt.Fprintf(stdout, "  %s is personal in a deploy target and holds control characters: set it by hand if you trust the repository\n",
-				terminalText(c.Key))
+				termtext.Text(c.Key))
 		default:
 			fmt.Fprintf(stdout, "  %s is personal in a deploy target; to keep it, run: nerv-release configure --scope local --set %s\n",
-				terminalText(c.Key), shellWord(name+"."+key+"="+c.From))
+				termtext.Text(c.Key), shellWord(name+"."+key+"="+c.From))
 		}
 	}
 	if rep.Backup != "" {
 		fmt.Fprintf(stdout, "Backup: %s\n", rep.Backup)
 	}
 	return nil
-}
-
-// printable reports whether s has only printable characters (spaces
-// included), so it can reach a terminal as it is.
-func printable(s string) bool {
-	for _, r := range s {
-		if !unicode.IsPrint(r) && r != ' ' {
-			return false
-		}
-	}
-	return true
-}
-
-// terminalText is s as it may be printed: quoted (its control characters
-// escaped) when it holds any, so a repository's value never drives the
-// user's terminal.
-func terminalText(s string) string {
-	if printable(s) {
-		return s
-	}
-	return strconv.Quote(s)
 }
 
 // shellWord is s quoted for a POSIX shell when it needs it.
@@ -343,10 +367,10 @@ func foldAsk(stdout io.Writer, opts options) func(key, top, def string) (bool, e
 		return nil
 	}
 	return func(key, top, def string) (bool, error) {
-		fmt.Fprintf(stdout, "defaults.%s is %s, the top level has %s: keep [t]op-level or use [d]efaults? [t]: ", terminalText(key), terminalText(def), terminalText(top))
+		fmt.Fprintf(stdout, "defaults.%s is %s, the top level has %s: keep [t]op-level or use [d]efaults? [t]: ", termtext.Text(key), termtext.Text(def), termtext.Text(top))
 		line, ok := readAnswer(opts.Stdin)
 		if !ok && strings.TrimSpace(line) == "" {
-			return false, errors.New("input closed: nothing written")
+			return false, errors.New("input closed: the defaults: block was not folded")
 		}
 		answer := strings.ToLower(strings.TrimSpace(line))
 		return answer == "d" || answer == "defaults", nil
@@ -357,10 +381,10 @@ func foldAsk(stdout io.Writer, opts options) func(key, top, def string) (bool, e
 func printMigrateChanges(stdout io.Writer, rep layered.MigrateReport) {
 	for _, c := range rep.Changes {
 		if c.To == "" {
-			fmt.Fprintf(stdout, "  %s %s: %s\n", c.Action, terminalText(c.Key), terminalText(c.From))
+			fmt.Fprintf(stdout, "  %s %s: %s\n", c.Action, termtext.Text(c.Key), termtext.Text(c.From))
 			continue
 		}
-		fmt.Fprintf(stdout, "  %s %s: %s -> %s\n", c.Action, terminalText(c.Key), terminalText(c.From), terminalText(c.To))
+		fmt.Fprintf(stdout, "  %s %s: %s -> %s\n", c.Action, termtext.Text(c.Key), termtext.Text(c.From), termtext.Text(c.To))
 	}
 }
 
