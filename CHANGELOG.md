@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-17
+
 ### Fixed
 
 - nerv-kit 0.3.1: a command cancelled by its deadline returns within
