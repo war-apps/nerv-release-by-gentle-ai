@@ -283,9 +283,8 @@ references come back expanded. The old
 them to `deploy.providers.infisical`.
 
 With `upgrade_source: infisical` (or `--source infisical`), for each
-environment (development, staging, production-blue and production-green
-unless `upgrade_environments` says otherwise) it lists the root folders
-of Infisical (a folder starting with `_` is not an application) and reads
+environment (production unless `upgrade_environments` says otherwise) it
+lists the root folders of Infisical (a folder starting with `_` is not an application) and reads
 each application's keys, then its server's from
 `/_servers/<DOCKER_DEPLOY_HOST>/` (an application without
 `DOCKER_DEPLOY_HOST` is skipped, with the reason).
