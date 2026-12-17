@@ -31,6 +31,7 @@ import (
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/deployconfig"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/refusal"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/releaseconfig"
+	"github.com/war-apps/nerv-release-by-gentle-ai/internal/termtext"
 	"github.com/war-apps/nerv-release-by-gentle-ai/internal/workflowconfig"
 )
 
@@ -101,12 +102,14 @@ type Plan struct {
 // Empty reports whether the plan changes nothing.
 func (p *Plan) Empty() bool { return len(p.Changes) == 0 }
 
+// note and warn quote a line holding control characters: they carry the
+// repository's own strings (names, hosts, commands) to the terminal.
 func (p *Plan) note(format string, args ...any) {
-	p.Notes = append(p.Notes, fmt.Sprintf(format, args...))
+	p.Notes = append(p.Notes, termtext.Text(fmt.Sprintf(format, args...)))
 }
 
 func (p *Plan) warn(format string, args ...any) {
-	p.Warnings = append(p.Warnings, fmt.Sprintf(format, args...))
+	p.Warnings = append(p.Warnings, termtext.Text(fmt.Sprintf(format, args...)))
 }
 
 func refuse(format string, args ...any) error {

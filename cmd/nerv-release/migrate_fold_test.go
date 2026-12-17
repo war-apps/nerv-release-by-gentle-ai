@@ -103,3 +103,21 @@ func TestMigrateUser_NoDefaultsSaysNothingToMigrate(t *testing.T) {
 	containsAll(t, "stdout", out, "nerv-release migrate: nothing to migrate")
 	containsNone(t, "stdout", out, "defaults")
 }
+
+// The fold runs after the conversion: a key the fold brings up to the top
+// level (here an old ssh-compose Infisical key under defaults:) is
+// converted too, in the same run, not left for deploy to refuse.
+func TestMigrateUser_ConvertsWhatTheFoldBringsUp(t *testing.T) {
+	w := newMigrateWorld(t, "", nil)
+	path := w.writeGlobalRelease("defaults:\n  deploy:\n    providers:\n      ssh-compose:\n        infisical_project_id: p-1\n")
+
+	w.mustMigrate("--user")
+	got := w.read(path)
+	if strings.Contains(got, "infisical_project_id") || strings.Contains(got, "defaults") {
+		t.Errorf("global release.yaml still holds an old key:\n%s", got)
+	}
+	containsAll(t, "global release.yaml", got, "project_id: p-1")
+	if code, out, stderr := w.migrate("--user", "--json"); code != 0 || !strings.Contains(out, `"pending": false`) {
+		t.Errorf("a second run still has work: exit %d\n%s%s", code, out, stderr)
+	}
+}
