@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- `nerv-release migrate` prints the conversion's notes and warnings
+  quoted when they hold control characters: they carry the repository's
+  own strings (a registry host, environment names), which could reach the
+  terminal with a raw escape sequence.
+
 ## [3.0.0] - 2026-12-16
 
 ### Breaking changes
