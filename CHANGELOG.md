@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- nerv-kit 0.3.1: a command cancelled by its deadline returns within
+  500ms even when a process it started still holds its output open, and
+  `nerv-release migrate --user` refuses a `defaults:` that is a scalar or
+  a list instead of deleting it.
 - `nerv-release migrate --user` converts what the `defaults:` fold brings
   up to the top level in the same run: an old
   `defaults.deploy.providers.ssh-compose.infisical_project_id` (or

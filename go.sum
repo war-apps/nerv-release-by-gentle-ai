@@ -1,5 +1,5 @@
-github.com/war-apps/nerv-kit-by-gentle-ai v0.3.0 h1:lS1ff/vhMqnlISUIxWd7FrmE7QmABSfEViWUMrWDnM0=
-github.com/war-apps/nerv-kit-by-gentle-ai v0.3.0/go.mod h1:Pu59EQ8xrVDMtYz898meuCu/wrtC4OVsqk5vO1IZaso=
+github.com/war-apps/nerv-kit-by-gentle-ai v0.3.1 h1:U+Xv6HvmhM30ShGqpEBfvo2xAVsdCh3VAA6iocYh6RM=
+github.com/war-apps/nerv-kit-by-gentle-ai v0.3.1/go.mod h1:Pu59EQ8xrVDMtYz898meuCu/wrtC4OVsqk5vO1IZaso=
 golang.org/x/sys v0.48.0 h1:bbX/i/6MgT9BVLM9RT1thmxL04yeTAhbEz4SyadbXoo=
 golang.org/x/sys v0.48.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
 golang.org/x/term v0.46.0 h1:3+OXuTbaKDgwk8jTi3aSLHRlmWqHEUDUtxnbFigO4YE=
