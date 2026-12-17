@@ -105,3 +105,17 @@ func TestMigrateRepo_SkipPersonalLeavesThem(t *testing.T) {
 		t.Errorf("--json --skip-personal = %+v, want nothing pending", got)
 	}
 }
+
+// A step that fails after an earlier one was written says what is already
+// written: here the conversion is, and the personal step's input closed.
+func TestMigrateRepo_PartialFailureNamesTheFinishedSteps(t *testing.T) {
+	repo := "pipeline:\n  deploy:\n    environments: [staging]\ndeploy:\n  servers:\n    lab:\n      host: lab.example\n"
+	w := newMigrateWorld(t, "", map[string]string{releaseYAMLRel: repo})
+
+	code, out, stderr := w.migrateAtTerminal("")
+	if code == 0 {
+		t.Fatalf("exit 0 with closed input\nstdout %s", out)
+	}
+	containsAll(t, "stderr", stderr, "input closed: no personal key moved; already written: the conversion of the legacy sections")
+	containsNone(t, "repository file", w.read(releaseYAMLRel), "pipeline:")
+}

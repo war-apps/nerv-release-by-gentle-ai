@@ -59,7 +59,8 @@ command that sets it (nerv-release configure --set ssh-compose.<key>=<value>),
 to run if you trust the repository. Every repository file replaced is
 backed up under .nerv/backups/release-migrate-<timestamp>/ (git-ignored), the
 global release.yaml next to it (<file>.bak-migrate-<timestamp>). A second
-run changes nothing.
+run changes nothing. Nothing is rolled back: a step that fails names the
+steps already written.
 
 Flags:
   --user         Also convert the global release.yaml (provider: bash
@@ -161,15 +162,60 @@ func migrate(ctx context.Context, cwd string, user, dryRun, asJSON, skipPersonal
 	} else if text := legacymigrate.Render(p); text != "" {
 		fmt.Fprint(stdout, text)
 	}
-	if len(personal.plan.Changes) > 0 {
-		if err := personal.apply(ctx, dryRun, stdout, opts); err != nil {
-			return err
+	// Each later step is planned again on what the conversion wrote, and a
+	// step that fails names the ones already written: nothing is rolled
+	// back (each has its own backup).
+	var done []string
+	if !dryRun && !p.Empty() {
+		done = append(done, "the conversion of the legacy sections")
+		if o.RepoRoot != "" && !skipPersonal {
+			if personal, err = planPersonalMove(ctx, cwd, opts); err != nil {
+				return partialFailure(err, done)
+			}
 		}
 	}
-	if len(fold.Changes) == 0 {
+	if len(personal.plan.Changes) > 0 {
+		if err := personal.apply(ctx, dryRun, stdout, opts); err != nil {
+			return partialFailure(err, done)
+		}
+		if !dryRun {
+			done = append(done, "the personal keys' move")
+		}
+	}
+	if o.UserPath == "" || dryRun && len(fold.Changes) == 0 {
 		return nil
 	}
-	return foldUserDefaults(o.UserPath, fold, dryRun, stdout, opts)
+	if !dryRun {
+		if fold, err = layered.FoldDefaults(o.UserPath, time.Now(), true, nil); err != nil {
+			return partialFailure(err, done)
+		}
+		if len(fold.Changes) == 0 {
+			return nil
+		}
+	}
+	if err := foldUserDefaults(o.UserPath, fold, dryRun, stdout, opts); err != nil || dryRun {
+		return partialFailure(err, done)
+	}
+	done = append(done, "the defaults: fold")
+	// The fold can bring up a key the conversion renames (an old ssh-compose
+	// Infisical key under defaults:): convert the global file once more.
+	again, err := legacymigrate.Compute(legacymigrate.Options{ExtensionsFS: o.ExtensionsFS, UserPath: o.UserPath})
+	if err != nil {
+		return partialFailure(err, done)
+	}
+	if again.Empty() {
+		return nil
+	}
+	return partialFailure(applyMigration(again, false, stdout), done)
+}
+
+// partialFailure is err, naming the steps already written when there are
+// any; a nil err stays nil.
+func partialFailure(err error, done []string) error {
+	if err == nil || len(done) == 0 {
+		return err
+	}
+	return fmt.Errorf("%w; already written: %s", err, strings.Join(done, ", "))
 }
 
 // printMigrateJSON prints what migrate would do, without doing it: the
@@ -247,7 +293,7 @@ func (m personalMove) apply(ctx context.Context, dryRun bool, stdout io.Writer, 
 				fmt.Fprintf(stdout, "%s is personal and the repository sets it to %s: copy it to your release.local.yaml? [y/N]: ", termtext.Text(key), termtext.Text(value))
 				line, ok := readAnswer(opts.Stdin)
 				if !ok && strings.TrimSpace(line) == "" {
-					return false, errors.New("input closed: nothing written")
+					return false, errors.New("input closed: no personal key moved")
 				}
 				answer := strings.ToLower(strings.TrimSpace(line))
 				return answer == "y" || answer == "yes", nil
@@ -324,7 +370,7 @@ func foldAsk(stdout io.Writer, opts options) func(key, top, def string) (bool, e
 		fmt.Fprintf(stdout, "defaults.%s is %s, the top level has %s: keep [t]op-level or use [d]efaults? [t]: ", termtext.Text(key), termtext.Text(def), termtext.Text(top))
 		line, ok := readAnswer(opts.Stdin)
 		if !ok && strings.TrimSpace(line) == "" {
-			return false, errors.New("input closed: nothing written")
+			return false, errors.New("input closed: the defaults: block was not folded")
 		}
 		answer := strings.ToLower(strings.TrimSpace(line))
 		return answer == "d" || answer == "defaults", nil

@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `nerv-release migrate --user` converts what the `defaults:` fold brings
+  up to the top level in the same run: an old
+  `defaults.deploy.providers.ssh-compose.infisical_project_id` (or
+  `infisical_domain`) ends as `deploy.providers.infisical.project_id`
+  instead of staying under its old name, which deploy refuses.
+- `nerv-release migrate` plans the personal-key and fold steps again on
+  what the conversion wrote, and a step that fails names the steps
+  already written (`...; already written: the conversion of the legacy
+  sections`); a closed input says what it left undone instead of
+  "nothing written".
+
 ### Security
 
 - `nerv-release migrate` prints the conversion's notes and warnings

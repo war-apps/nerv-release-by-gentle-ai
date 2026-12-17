@@ -426,7 +426,8 @@ the same command again.
   replaced repository file is backed up under the git-ignored
   `.nerv/backups/release-migrate-<timestamp>/` (the global `release.yaml` next to
   it, `<file>.bak-migrate-<timestamp>`), nothing already in today's
-  shape is overwritten, and a second run changes nothing. The personal
+  shape is overwritten, and a second run changes nothing. Nothing is
+  rolled back: a step that fails names the steps already written. The personal
   `release-ssh-compose` settings of a `pipeline:` (`ssh_auth`,
   `ssh_key_file`, `ssh_known_hosts`, the Infisical domain, ...) are never
   moved to the global `release.yaml`, even with `--user`: a repository
