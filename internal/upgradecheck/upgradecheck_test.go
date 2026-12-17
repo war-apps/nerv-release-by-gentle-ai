@@ -345,3 +345,23 @@ func (f failingSource) ListApps(context.Context, string) ([]string, error) { ret
 func (f failingSource) ReadApp(context.Context, string, string) (deploy.Data, error) {
 	return nil, f.err
 }
+
+// With source infisical and no environments configured, upgrade-check
+// walks Infisical's production environment only.
+func TestCheck_InfisicalWalksProductionByDefault(t *testing.T) {
+	w := newWorld()
+	s := settings(w)
+	s.Environments = nil
+	if _, err := Check(context.Background(), deps(w), s); err != nil {
+		t.Fatal(err)
+	}
+	var envs []string
+	for _, c := range w.cmds {
+		if c.Name == "infisical" && c.Args[0] == "secrets" {
+			envs = append(envs, c.Args[slices.Index(c.Args, "--env")+1])
+		}
+	}
+	if !slices.Equal(envs, []string{"production"}) {
+		t.Errorf("environments walked = %q, want [production]", envs)
+	}
+}
