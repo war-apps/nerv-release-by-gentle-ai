@@ -40,8 +40,8 @@ container is healthy and runs the target version; it needs --yes.
 Every setting is personal, in your global release.yaml under
 deploy.providers.ssh-compose (nerv-release configure): upgrade_source
 (config or infisical), upgrade_environments (the environments walked;
-empty: every inventory environment, or Infisical's production),
-ssh_auth, ssh_key_file,
+empty: every inventory environment, or Infisical's production, staging,
+development, prod and dev), ssh_auth, ssh_key_file,
 ssh_known_hosts, ssh_connect_timeout, plink_path and allow_local;
 deploy.providers.infisical (nerv-release configure): project_id and domain
 (source infisical, read through the optional release-infisical provider:
