@@ -347,8 +347,8 @@ func (f failingSource) ReadApp(context.Context, string, string) (deploy.Data, er
 }
 
 // With source infisical and no environments configured, upgrade-check
-// walks Infisical's production environment only.
-func TestCheck_InfisicalWalksProductionByDefault(t *testing.T) {
+// walks production, staging, development, prod and dev, in that order.
+func TestCheck_InfisicalWalksTheDefaultEnvironments(t *testing.T) {
 	w := newWorld()
 	s := settings(w)
 	s.Environments = nil
@@ -361,7 +361,7 @@ func TestCheck_InfisicalWalksProductionByDefault(t *testing.T) {
 			envs = append(envs, c.Args[slices.Index(c.Args, "--env")+1])
 		}
 	}
-	if !slices.Equal(envs, []string{"production"}) {
-		t.Errorf("environments walked = %q, want [production]", envs)
+	if want := []string{"production", "staging", "development", "prod", "dev"}; !slices.Equal(envs, want) {
+		t.Errorf("environments walked = %q, want %q", envs, want)
 	}
 }

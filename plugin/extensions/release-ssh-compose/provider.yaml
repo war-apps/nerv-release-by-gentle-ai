@@ -87,7 +87,7 @@ config:
   - key: upgrade_environments
     scope: user
     type: string
-    prompt: The environments nerv-release upgrade-check walks, space-separated (empty walks every inventory environment, or production with source infisical)
+    prompt: The environments nerv-release upgrade-check walks, space-separated (empty walks every inventory environment, or production, staging, development, prod and dev with source infisical)
   - key: update_timeout
     scope: repo
     type: string
