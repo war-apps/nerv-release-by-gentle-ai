@@ -39,7 +39,7 @@ const (
 
 // DefaultEnvironments are the Infisical environments walked when none is
 // configured (source config walks the inventory's).
-var DefaultEnvironments = []string{"production"}
+var DefaultEnvironments = []string{"production", "staging", "development", "prod", "dev"}
 
 // SourceProvider is a source provider upgrade-check walks: the
 // environment's applications, and one application's deploy data with its
@@ -160,12 +160,13 @@ func Check(ctx context.Context, d Deps, s Settings) (Report, error) {
 	return rep, nil
 }
 
-// envRank orders production first, as the updates are processed.
+// envRank orders the rows as DefaultEnvironments lists them (production
+// first, as the updates are processed); any other environment goes last.
 func envRank(env string) int {
-	if i := slices.Index([]string{"production", "staging", "development"}, env); i >= 0 {
+	if i := slices.Index(DefaultEnvironments, env); i >= 0 {
 		return i
 	}
-	return 3
+	return len(DefaultEnvironments)
 }
 
 // apps lists env's applications: its inventory entries (source config) or
